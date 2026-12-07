@@ -95,21 +95,37 @@ export async function getCloses(symbols) {
 
 // ---------- news ----------
 
+const ENTITIES = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', '#39': "'" }
+const decode = (s) => s.replace(/&(amp|quot|apos|lt|gt|nbsp|#39);/g, (_, e) => ENTITIES[e])
+const mostlyLatin = (s) => [...s].filter((c) => c.charCodeAt(0) < 0x250).length / s.length > 0.8
+
+// "Apple Inc." -> "Apple", "Costco Wholesale Corp." -> "Costco": the names people write in headlines.
+const SUFFIX = /[\s,]+(inc|corp|corporation|co|ltd|plc|wholesale|& co)\.?$/i
+export const shortName = (name) => {
+  let n = name.trim()
+  while (SUFFIX.test(n)) n = n.replace(SUFFIX, '')
+  return n
+}
+
 export async function getNews(names) {
   if (!NEWS_KEY) return { source: 'demo', articles: [] }
   return cached(`news:${names.join('|')}`, async () => {
     const url = new URL('https://newsapi.org/v2/everything')
     url.search = new URLSearchParams({
-      q: names.map((n) => `"${n}"`).join(' OR '), language: 'en', sortBy: 'publishedAt', pageSize: '12',
+      q: names.map((n) => `"${shortName(n)}"`).join(' OR '),
+      searchIn: 'title', language: 'en', sortBy: 'publishedAt', pageSize: '12',
     })
     const res = await fetch(url, { headers: { 'X-Api-Key': NEWS_KEY }, signal: AbortSignal.timeout(10_000) })
     const body = await res.json()
     if (body.status !== 'ok') throw new Error(`NewsAPI: ${body.message ?? res.status}`)
     return {
       source: 'newsapi',
-      articles: body.articles.map((a) => ({
-        title: a.title, source: a.source?.name, url: a.url, publishedAt: a.publishedAt, summary: a.description,
-      })),
+      articles: body.articles
+        .filter((a) => a.title && mostlyLatin(a.title)) // the API's language filter lets some through
+        .map((a) => ({
+          title: decode(a.title), source: a.source?.name, url: a.url,
+          publishedAt: a.publishedAt, summary: a.description && decode(a.description),
+        })),
     }
   })
 }
