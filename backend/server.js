@@ -1,70 +1,80 @@
-import express from 'express';
-import cors from 'cors';
-import { Server } from 'socket.io';
-import { createServer } from 'http';
-import { spawn } from 'child_process';
-import path from 'path';
-import fs from 'fs';
+import express from 'express'
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { getCloses, getNews } from './market.js'
 
-const app = express();
-app.use(cors());
-app.use(express.json());
+const here = path.dirname(fileURLToPath(import.meta.url))
+const ENGINE = process.env.ENGINE_PATH || path.join(here, '../engine/build/investedge-engine')
+const DATA = path.join(here, 'data')
+const DIST = path.join(here, '../frontend/dist')
+const PORT = Number(process.env.PORT) || 5055
 
-const httpServer = createServer(app);
-const io = new Server(httpServer, { cors: { origin: '*' } });
-
-function resolveBinary(name) {
-  const candidates = [
-    path.join(process.cwd(), 'build', name),
-    path.join(process.cwd(), '..', 'build', name),
-    path.join(process.cwd(), name),
-  ];
-  for (const c of candidates) {
-    if (fs.existsSync(c)) return c;
-    if (fs.existsSync(c + '.exe')) return c + '.exe';
-  }
-  return null;
+// The engine is a fixed binary; nothing from the request reaches its path or arguments.
+function runEngine(input) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(ENGINE, [], { timeout: 10_000 })
+    let out = ''
+    let err = ''
+    child.stdout.on('data', (d) => (out += d))
+    child.stderr.on('data', (d) => (err += d))
+    child.on('error', reject)
+    child.on('close', (code) => {
+      if (code !== 0) return reject(new Error(err.trim() || `engine exited with ${code}`))
+      try { resolve(JSON.parse(out)) } catch (e) { reject(e) }
+    })
+    child.stdin.end(input)
+  })
 }
 
-const sessions = new Map();
+const readData = (name) => readFile(path.join(DATA, name), 'utf8').then((s) => s.trim())
 
-io.on('connection', (socket) => {
-  socket.on('start', ({ appName }) => {
-    if (sessions.has(socket.id)) { socket.emit('errorMsg', 'A process is already running. Stop it first.'); return; }
-    const bin = resolveBinary(appName);
-    if (!bin) { socket.emit('errorMsg', `Binary not found for ${appName}. Expected in ./build or ../build`); return; }
-    const child = spawn(bin, [], { cwd: process.cwd() });
+async function loadBook() {
+  const [securities, trades] = await Promise.all([readData('securities.csv'), readData('trades.csv')])
+  const rows = securities.split('\n').slice(1).map((l) => l.split(','))
+  return {
+    securities, trades,
+    symbols: rows.map((r) => r[0]),
+    names: rows.map((r) => r[1]),
+    sectorOrder: [...new Set(rows.map((r) => r[2]))],
+  }
+}
 
-    sessions.set(socket.id, { proc: child, appName });
+const app = express()
 
-    socket.emit('status', `Started ${appName}`);
-    child.stdout.on('data', d => socket.emit('stdout', d.toString()));
-    child.stderr.on('data', d => socket.emit('stderr', d.toString()));
-    child.on('close', (code) => { socket.emit('status', `Exited (${code})`); sessions.delete(socket.id); });
-    child.on('error', (err) => { socket.emit('errorMsg', err.message); sessions.delete(socket.id); });
-  });
+app.get('/api/portfolio', async (_req, res) => {
+  try {
+    const book = await loadBook()
+    const { source, warning, closes } = await getCloses(book.symbols)
+    const prices = closes.map((c) => `${c.date},${c.symbol},${c.close}`).join('\n')
+    const report = await runEngine(
+      `#securities\n${book.securities}\n#trades\n${book.trades}\n#prices\ndate,symbol,close\n${prices}\n`,
+    )
+    res.json({ source, warning, sectorOrder: book.sectorOrder, ...report })
+  } catch (e) {
+    console.error('[portfolio]', e.message)
+    res.status(500).json({ error: e.message })
+  }
+})
 
-  socket.on('sendInput', (text) => {
-    const s = sessions.get(socket.id);
-    if (!s?.proc) { socket.emit('errorMsg', 'No running process.'); return; }
-    try { s.proc.stdin.write(text + '\n'); } catch (e) { socket.emit('errorMsg', e.message); }
-  });
+app.get('/api/news', async (_req, res) => {
+  try {
+    const { names } = await loadBook()
+    res.json(await getNews(names))
+  } catch (e) {
+    console.error('[news]', e.message)
+    res.status(502).json({ error: e.message })
+  }
+})
 
-  socket.on('stop', () => {
-    const s = sessions.get(socket.id);
-    if (s?.proc) { try { s.proc.kill('SIGKILL'); } catch {} sessions.delete(socket.id); socket.emit('status', 'Stopped'); }
-  });
+app.get('/api/health', (_req, res) => res.json({ ok: true, engine: existsSync(ENGINE) }))
 
-  socket.on('disconnect', () => {
-    const s = sessions.get(socket.id);
-    if (s?.proc) { try { s.proc.kill('SIGKILL'); } catch {} sessions.delete(socket.id); }
-  });
-});
+if (existsSync(DIST)) app.use(express.static(DIST))
 
-app.get('/health', (_req, res) => res.json({ ok: true }));
-
-const PORT = process.env.PORT || 5055;
-httpServer.listen(PORT, () => {
-  console.log(`InvestEdge Backend on http://localhost:${PORT}`);
-  console.log('Place compiled binaries in ./build (profit_loss, real_time_tracker, stock_news)');
-});
+app.listen(PORT, () => {
+  console.log(`InvestEdge API on http://localhost:${PORT}`)
+  if (!existsSync(ENGINE)) console.warn(`Engine not built at ${ENGINE}. Run: make -C engine`)
+  if (!process.env.TWELVEDATA_API_KEY) console.log('No TWELVEDATA_API_KEY: serving simulated demo prices')
+})

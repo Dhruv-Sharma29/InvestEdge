@@ -1,167 +1,86 @@
-# InvestEdge 📈
+# InvestEdge
 
-**InvestEdge** is a full-stack investment analytics platform that integrates
-high-performance **C++ financial computation engines** with a **Node.js backend**
-and a **React (Vite) frontend** to deliver portfolio analysis, risk evaluation,
-profit & loss tracking, and real-time market insights through a modern web dashboard.
+A portfolio analytics dashboard. You give it a trade log, and a C++ engine
+replays it day by day to compute FIFO cost basis, realized and unrealized
+P&L, time-weighted returns and risk metrics. A Node API feeds the results
+to a React dashboard.
 
----
+It runs with **zero setup and no API keys**. Without keys it uses a
+deterministic simulated market, clearly labeled in the UI. Add a Twelve Data
+key to use real daily closes.
 
-## 🚀 Key Features
+![Overview](screenshots/overview.png)
 
-- 📊 **Portfolio Analysis**
-  - Asset allocation
-  - Portfolio-level metrics
-  - CSV-based portfolio ingestion
+| Holdings | Risk |
+|---|---|
+| ![Holdings](screenshots/holdings.png) | ![Risk](screenshots/risk.png) |
 
-- 💰 **Profit & Loss Engine (C++)**
-  - Realized and unrealized P&L computation
-  - High-performance numerical processing
+## What it computes
 
-- ⚠️ **Risk Management**
-  - Volatility estimation
-  - Exposure analysis
-  - Risk indicators for decision support
+| Metric | How |
+|---|---|
+| Cost basis and realized P&L | **FIFO lot matching.** Each sell consumes the oldest open lots first (`std::deque` per symbol). Overselling is rejected. |
+| Time-weighted return | Each day's return uses the holdings at the previous close, so buying more shares never registers as a gain. |
+| Volatility, Sharpe | Sample std. dev. of daily returns × √252; Sharpe with the risk-free rate at 0 (shown in the UI). |
+| Max drawdown | Running peak of the compounded return index. |
+| 1-day VaR (95%) | Historical: the 5th-percentile daily return × current value. |
+| Rolling volatility | 20-day sliding window with an O(1) Welford update. A running sum of squares was tried first; a unit test caught it losing precision. |
+| Share of risk | Weight × beta to the portfolio, per holding. Shows which positions drive the swings (in the demo, NVDA is 16% of the value but ~32% of the risk). |
+| Top movers | Max- and min-heap over day change. |
 
-- ⏱️ **Real-Time Tracking**
-  - Live stock data processing
-  - Continuous market updates
+## Architecture
 
-- 📰 **Stock News Aggregation**
-  - Market-relevant news extraction
-  - Stock-specific information feeds
-
-- 🌐 **Interactive Web Dashboard**
-  - Clean and responsive UI
-
----
-
-## 🛠️ Technology Stack
-
-### Backend
-- **C++** – Core financial analytics engines
-- **Node.js** – API layer and orchestration
-- **JSON** – Inter-process communication
-- **CSV** – Portfolio data handling
-
-### Frontend
-- **React.js**
-- **Vite**
-- **CSS** – Custom UI styling
-
----
-
-## 📁 Project Structure
-
-```text
-InvestEdge/
-├── backend/
-│   ├── profit_loss.cpp              # Profit & Loss computation module
-│   ├── real_time_tracker.cpp        # Real-time stock tracking logic
-│   ├── portfolio_analyzer.cpp       # Portfolio analytics engine
-│   ├── risk_management.cpp          # Risk metrics and analysis
-│   ├── stock_news.cpp               # Stock news processing
-│   ├── server.js                    # Node.js backend server
-│   ├── package.json
-│   ├── README.md
-│   ├── portfolio.csv                # Sample portfolio data
-│   └── mains/
-│       ├── profit_loss_main.cpp
-│       ├── real_time_tracker_main.cpp
-│       ├── portfolio_analyzer_main.cpp
-│       ├── risk_management_main.cpp
-│       └── stock_news_main.cpp
-│
-├── frontend/
-│   ├── index.html
-│   ├── vite.config.js
-│   ├── package.json
-│   ├── README.md
-│   └── src/
-│       ├── App.jsx
-│       ├── main-investedge.jsx
-│       └── ui/
-│           ├── investedge.css
-│           └── logo.svg
-│
-├── screenshots/
-│   ├── dashboard.png
-│   ├── portfolio_analysis.png
-│   ├── stock_news.png
-│   └── real_time_tracking.png
-│
-├── LICENSE
-└── README.md
+```
+frontend/  React + Vite. Hand-written SVG charts, no chart library.
+   │  GET /api/portfolio, /api/news   (polls every 15 s)
+backend/   Node + Express. Loads data/*.csv, fetches prices, runs the engine.
+   │  stdin: CSV sections (#securities, #trades, #prices)   stdout: one JSON report
+engine/    C++17, no dependencies. Parsing, FIFO ledger, risk math, JSON writer.
 ```
 
----
+The engine is a pure function from CSV to JSON. That keeps it testable
+without a network, and the server never builds a command line from request
+input.
 
-## ⚙️ Installation & Setup
+## Run it
 
-### Prerequisites
-- Node.js (v16+ recommended)
-- C++ compiler (GCC / Clang)
-- npm
+Needs Node 22.9+, `make` and a C++17 compiler (clang or g++).
 
----
+```bash
+npm run setup     # build the engine, install dependencies
+npm start         # build the UI and serve everything on http://localhost:5055
+```
 
-### 🔧 Backend Setup
-- cd backend
-- npm install
-- npm run dev
+For development with hot reload, use two terminals:
 
+```bash
+npm --prefix backend run dev      # API on :5055
+npm --prefix frontend run dev     # UI on :5173, proxies /api
+```
 
-### 🔧 Frontend Setup
-- cd frontend
-- npm install
-- npm run dev
-- example: http://localhost:5173
+Tests:
 
+```bash
+npm test          # FIFO matching, oversell, drawdown, rolling vol, cash-flow-free returns, bad input
+```
 
-### 📊 Sample Data
-- Sample portfolio data is provided in:
-- backend/portfolio.csv
-- You can replace this file with your own portfolio dataset to analyze different assets.
+## Use your own data
 
-### 🎯 Use Cases
-- Portfolio performance analysis
-- Risk-aware investment decision making
-- Full-stack fintech system design demonstration
+- `backend/data/securities.csv`: `symbol,name,sector`
+- `backend/data/trades.csv`: `date,symbol,side,qty,price` (side is `BUY` or `SELL`)
 
-### 🔮 Future Enhancements
-- Database integration (PostgreSQL / MongoDB)
-- Authentication and user accounts
-- WebSocket-based live price streaming
-- Advanced risk models (VaR, CVaR)
-- Dockerized deployment
-- Cloud hosting
+Copy `backend/.env.example` to `backend/.env` and set `TWELVEDATA_API_KEY`
+for real daily closes, and `NEWSAPI_KEY` for headlines. With no news key, the
+News page stays empty rather than showing invented headlines.
 
-### 📄 License
-This project is licensed under the MIT License.
+## Limitations
 
-### 👤 Author
-**Dhruv Sharma**  
-AI & Data Science Enthusiast | Aspiring Engineer
+- One currency (USD). Mixing USD and INR holdings needs FX conversion, which isn't built.
+- Daily closes only; "live" in demo mode is a simulated tick on the latest bar.
+- No cash balance, dividends, splits or fees in the ledger.
+- Twelve Data's free tier is rate-limited. Responses are cached for 15 minutes, so the first load with many symbols can be slow.
+- Not investment advice. Built for learning portfolio math and full-stack design.
 
-## 📸 Project Screenshots
+## License
 
-### Dashboard Overview
-<p align="center">
-  <img src="screenshots/dashboard.png" width="850"/>
-</p>
-
-### Portfolio Analysis
-<p align="center">
-  <img src="screenshots/portfolio_analysis.png" width="850"/>
-</p>
-
-### Stock News
-<p align="center">
-  <img src="screenshots/stock_news.png" width="850"/>
-</p>
-
-### Real-Time Stock Tracking
-<p align="center">
-  <img src="screenshots/real_time_tracking.png" width="850"/>
-</p>
-
+MIT
