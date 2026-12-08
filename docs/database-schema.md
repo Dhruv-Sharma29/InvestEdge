@@ -67,3 +67,20 @@ Not a constraint: "a sell never exceeds the shares held". It depends on the
 order of rows, so the API checks it with a window function, inside the same
 transaction as the change and with the portfolio row locked (`FOR UPDATE`) so
 two concurrent edits can't both pass.
+
+## Market data cache
+
+Live prices and instrument metadata from Twelve Data, so the free plan's 8
+requests a minute and 800 a day go a long way. Demo prices are computed on the
+fly and never stored.
+
+| Table | Key | Holds |
+|---|---|---|
+| `instruments` | `symbol` | name, exchange, currency, type and country from the provider's search; refreshed after 30 days |
+| `price_series` | `symbol` (a ticker, or a pair like `USD/INR`) | `covered_from`, the earliest date asked for, and `fetched_at` |
+| `price_bars` | `(symbol, date)` | `close` as `NUMERIC`, positive; cascades from `price_series` |
+
+A series older than 15 minutes is topped up from its last stored bar, which
+costs one request whatever the length. A request for an earlier date than
+`covered_from` fetches the older history once. If a refresh fails, the stored
+bars are still served, with a warning.

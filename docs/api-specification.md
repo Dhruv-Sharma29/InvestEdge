@@ -25,7 +25,7 @@ carry a `requestId` that matches the server log line and the
 | 415 | Write request without a JSON body |
 | 429 | Too many login attempts |
 | 502 | Analytics engine or an upstream provider failed |
-| 503 | Database unavailable |
+| 503 | Database unavailable, or the market-data provider's per-minute limit reached before a symbol had any prices (retry in a minute) |
 
 **Authentication.** A successful register or login sets the `ie_session`
 cookie (HttpOnly, SameSite=Lax, Secure in production, 7 days). Browsers send
@@ -38,7 +38,9 @@ this blocks cross-site form posts.
 
 ## Health
 
-`GET /health` returns `{ "ok": true, "engine": true, "database": "ok" | "unavailable" }`.
+`GET /health` returns `{ ok, engine, database: "ok" | "unavailable", market }`.
+`market` is `{ provider: "demo" | "twelvedata", creditsLeftThisMinute, lastSuccess, lastError }`.
+The health check never calls the provider; it reports what the last real request saw.
 
 ## Auth
 
@@ -67,19 +69,23 @@ minutes, further attempts return 429 until the window ends.
 { "id": 1, "name": "Retirement", "baseCurrency": "USD", "createdAt": "2026-12-08T08:00:00.000Z", "updatedAt": "2026-12-08T08:00:00.000Z" }
 ```
 
+`baseCurrency` is one of `USD, INR, EUR, GBP, JPY, CAD, AUD, CHF, SGD`, set at
+creation and fixed afterwards, because deposits and withdrawals are recorded in it.
+
 ## Transactions (sign-in required)
 
 All under `/portfolios/:id`. Another user's portfolio is a 404 on every route.
 
 | Method | Path | Body | Success |
 |---|---|---|---|
-| GET | `/transactions` | none | 200 `{ transactions: Transaction[] }`, newest first |
+| GET | `/transactions` | none | 200 `{ transactions: Transaction[], currencies: { [symbol]: currency } }`, newest first |
 | POST | `/transactions` | Transaction fields | 201 `{ transaction }` |
 | PUT | `/transactions/:txId` | Transaction fields (full replacement) | 200 `{ transaction }` |
 | DELETE | `/transactions/:txId` | none | 204 |
 | POST | `/transactions/import` | `{ csv, commit? }` | Preview: 200 `{ summary, rows }`. Commit: 201 `{ summary, inserted }` |
 | GET | `/transactions/export` | none | 200 `text/csv` attachment, oldest first |
-| GET | `/analytics` | none | 200 engine report (as for the demo), or `{ empty: true }` with no transactions |
+| GET | `/analytics` | none | 200 engine report (as for the demo) in the base currency, plus `baseCurrency` and `fx: [{ pair, rate, date }]`; or `{ empty: true }` with no transactions |
+| GET | `/news` | none | Headlines naming the companies still held, largest cost first; empty without `NEWSAPI_KEY` |
 
 ```json
 { "id": 7, "type": "BUY", "date": "2026-01-05", "symbol": "AAPL", "quantity": "10", "price": "199.99", "amount": null, "fee": "1", "note": null }
@@ -98,7 +104,18 @@ All types take `date` (`YYYY-MM-DD`, not in the future) and an optional `note`
 (up to 500 characters). Quantities and prices allow 8 decimals; amounts and
 fees allow 4. Every create, edit, delete or import re-checks the whole
 history, and fails with 422 if any sell would exceed the shares held then
-(within a day, buys count before sells). Someone else's portfolio is a 404
+(within a day, buys count before sells).
+
+**Currencies.** `price`, `fee` and a dividend's `amount` are in the stock's
+trading currency (see `currencies`); `DEPOSIT`, `WITHDRAWAL` and `FEE` amounts
+are in the portfolio's base currency. Analytics converts everything to the base
+currency at each day's closing rate, so cost basis uses the rate on the trade
+date and gains include currency moves.
+
+**Tickers.** With a market-data key, a symbol must match a listing from the
+provider's search (`400` with `symbol: "Unknown ticker…"` otherwise; an import
+marks the row as an error). In demo mode any well-formed ticker is accepted and
+gets a simulated price path. Someone else's portfolio is a 404
 before the body is looked at.
 
 **CSV import.** Header names are matched case-insensitively against
@@ -115,6 +132,12 @@ at once is saved once. At most 5000 rows, 1 MB per request.
 **CSV export.** The same columns. Cells that a spreadsheet would run as a
 formula (starting with `=`, `+`, `-` or `@`) are prefixed with `'`.
 
+## Market (sign-in required)
+
+| Method | Path | Returns |
+|---|---|---|
+| GET | `/market/search?q=` | `{ results: [{ symbol, name, exchange, currency, type, country }] }`, at most 15, US listings first. `q` is 1 to 40 characters |
+
 ## Demo (public)
 
 The sample book in `backend/data`, so the dashboard can be tried without an
@@ -122,5 +145,5 @@ account.
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/demo/portfolio` | The engine report (see [engine-contract.md](engine-contract.md)) for the sample book, plus `source` (`demo` or `twelvedata`), `warning`, `sectorOrder` and `benchmarkLabel` |
+| GET | `/demo/portfolio` | The engine report (see [engine-contract.md](engine-contract.md)) for the sample book, plus `source` (`demo` or `twelvedata`), `warning` (set when cached prices could not be refreshed), `baseCurrency`, `fx`, `sectorOrder` and `benchmarkLabel` |
 | GET | `/demo/news` | Headlines for the holdings, or an empty list when no `NEWSAPI_KEY` is set |

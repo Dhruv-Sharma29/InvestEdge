@@ -9,6 +9,8 @@ import { errorHandler, HttpError, notFound } from './http.ts'
 import { log } from './logger.ts'
 import { authRouter } from './modules/auth.ts'
 import { demoRouter } from './modules/demo.ts'
+import { marketRouter } from './modules/market.ts'
+import { creditsLeft, marketStatus, provider } from './market.ts'
 import { portfoliosRouter } from './modules/portfolios.ts'
 
 const DIST = path.join(import.meta.dirname, '../../frontend/dist')
@@ -58,11 +60,13 @@ export function createApp() {
   v1.get('/health', async (_req, res) => {
     let database = 'ok'
     try { await dbReady(); await pool.query('SELECT 1') } catch { database = 'unavailable' }
-    res.json({ ok: true, engine: existsSync(ENGINE), database })
+    const market = { provider: provider().name, creditsLeftThisMinute: creditsLeft(), ...marketStatus }
+    res.json({ ok: true, engine: existsSync(ENGINE), database, market })
   })
   v1.use('/auth', authRouter)
   v1.use('/portfolios', portfoliosRouter)
   v1.use('/demo', demoRouter)
+  v1.use('/market', marketRouter)
   app.use('/api/v1', v1)
   app.use('/api', () => { throw notFound() })
 

@@ -1,10 +1,17 @@
 // Turns a book of trades and cash events into the engine's input, fetches prices, runs the engine.
 // Used by the public demo and by signed-in users' portfolios alike.
+//
+// Currencies: trade prices, fees and dividends are in the instrument's own currency; deposits,
+// withdrawals and account fees are in the portfolio's base currency. Everything is converted to the
+// base currency here, at each day's closing rate, before the engine runs, so the engine works in
+// one currency. Cost basis therefore uses the rate on the trade date, and unrealized gains include
+// currency moves, which is what an investor in that currency actually earned.
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { runEngine } from './engine.ts'
 import { HttpError } from './http.ts'
-import { getCloses } from './market.js'
+import { getCloses, lookupInstruments } from './market.ts'
+import type { Bar } from './market.ts'
 
 export const DATA = path.join(import.meta.dirname, '../data')
 const BENCHMARK = process.env.BENCHMARK_SYMBOL || 'SPY'
@@ -12,8 +19,8 @@ const BENCHMARK_LABEL = process.env.BENCHMARK_LABEL || 'S&P 500 (SPY)'
 
 export const readData = (name: string) => readFile(path.join(DATA, name), 'utf8').then((s) => s.trim())
 
-// Names and sectors for symbols we know. ponytail: a fixed list until Phase 3 adds instrument lookup;
-// anything else shows its ticker as the name and "Unclassified" as the sector.
+// Sectors for symbols we know. The free market-data plan has no sector data, so anything else is
+// grouped by instrument type: ETFs together, other listings as "Unclassified".
 let reference: Promise<Map<string, { name: string; sector: string }>> | null = null
 export function referenceSecurities() {
   reference ??= readData('securities.csv').then((csv) => new Map(
@@ -24,30 +31,74 @@ export function referenceSecurities() {
 
 export interface Book {
   symbols: string[]
-  trades: string[] // engine rows: date,symbol,side,qty,price,fee
-  cash: string[]   // engine rows: date,type,symbol,amount
+  trades: string[] // engine rows: date,symbol,side,qty,price,fee (instrument currency)
+  cash: string[]   // engine rows: date,type,symbol,amount (dividends: instrument currency; others: base)
+  baseCurrency?: string
+}
+
+const isoDaysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)
+
+/** Rate on `date` from a series sorted by date: the last close on or before it, else the first. */
+export function rateOn(series: Bar[], date: string): number {
+  let lo = 0, hi = series.length - 1, best = 0
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    if (series[mid].date <= date) { best = mid; lo = mid + 1 } else hi = mid - 1
+  }
+  return series[best].close
 }
 
 export async function analyze(book: Book) {
-  const known = await referenceSecurities()
-  const securities = book.symbols.map((s) => {
-    const k = known.get(s)
-    return `${s},${k?.name ?? s},${k?.sector ?? 'Unclassified'}`
+  const base = book.baseCurrency ?? 'USD'
+  const all = [...book.symbols, BENCHMARK]
+  const [known, meta] = await Promise.all([referenceSecurities(), lookupInstruments(all)])
+  const currencyOf = (s: string) => meta.get(s)?.currency ?? 'USD'
+  const pairs = [...new Set(all.map(currencyOf).filter((c) => c !== base))].map((c) => `${c}/${base}`)
+
+  // At least a year of prices, so the risk numbers have something to work with.
+  const dates = [...book.trades, ...book.cash].map((r) => r.slice(0, 10)).sort()
+  const from = dates[0] && dates[0] < isoDaysAgo(365) ? dates[0] : isoDaysAgo(365)
+  const { source, warning, closes } = await getCloses([...all, ...pairs], from)
+
+  const fx = new Map<string, Bar[]>(pairs.map((p) => [p, closes.filter((c) => c.symbol === p)]))
+  const rate = (symbol: string, date: string) => {
+    const c = currencyOf(symbol)
+    return c === base ? 1 : rateOn(fx.get(`${c}/${base}`)!, date)
+  }
+  const prices = closes.filter((c) => !c.symbol.includes('/'))
+    .map((c) => `${c.date},${c.symbol},${c.close * rate(c.symbol, c.date)}`)
+  const trades = book.trades.map((row) => {
+    const [d, s, side, q, p, fee] = row.split(',')
+    const r = rate(s, d)
+    return `${d},${s},${side},${q},${Number(p) * r},${Number(fee || 0) * r}`
   })
-  const sectorOrder = [...new Set([...known.values()].map((k) => k.sector)), 'Unclassified', 'Cash']
-  const { source, warning, closes } = await getCloses([...book.symbols, BENCHMARK])
-  const prices = closes.map((c: { date: string; symbol: string; close: number }) => `${c.date},${c.symbol},${c.close}`)
+  const cash = book.cash.map((row) => {
+    const [d, type, s, amount] = row.split(',')
+    return type === 'DIVIDEND' ? `${d},${type},${s},${Number(amount) * rate(s, d)}` : row
+  })
+
+  const securities = book.symbols.map((s) => {
+    const m = meta.get(s)
+    const name = (m && m.name !== s ? m.name : known.get(s)?.name ?? s).replace(/,/g, '') // the engine reads CSV
+    const sector = known.get(s)?.sector ?? (m?.type === 'ETF' ? 'ETFs' : 'Unclassified')
+    return `${s},${name},${sector}`
+  })
+  const sectorOrder = [...new Set([...known.values()].map((k) => k.sector)), 'ETFs', 'Unclassified', 'Cash']
+
   let report
   try {
     report = await runEngine([
       '#securities', 'symbol,name,sector', ...securities,
-      '#trades', 'date,symbol,side,qty,price,fee', ...book.trades,
-      '#cash', 'date,type,symbol,amount', ...book.cash,
+      '#trades', 'date,symbol,side,qty,price,fee', ...trades,
+      '#cash', 'date,type,symbol,amount', ...cash,
       '#benchmark', 'symbol', BENCHMARK,
       '#prices', 'date,symbol,close', ...prices, '',
     ].join('\n'))
   } catch (e) {
     throw new HttpError(502, `Analytics engine failed: ${(e as Error).message}`)
   }
-  return { source, warning, sectorOrder, benchmarkLabel: BENCHMARK_LABEL, ...report }
+  // The rate that valued today's holdings: the one on the last price date, not a newer FX close.
+  const asOf = closes.reduce((d, c) => (!c.symbol.includes('/') && c.date > d ? c.date : d), '')
+  const rates = pairs.map((pair) => ({ pair, rate: rateOn(fx.get(pair)!, asOf), date: asOf }))
+  return { source, warning, baseCurrency: base, fx: rates, sectorOrder, benchmarkLabel: BENCHMARK_LABEL, ...report }
 }

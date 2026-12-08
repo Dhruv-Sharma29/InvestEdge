@@ -57,12 +57,13 @@ Legend: ✅ done · 🔶 partial · ⬜ not started
 - ✅ Cash ledger with auto-funding, dividends and fees; money-weighted return (validated against the Python reference, 21/21 metrics)
 - ✅ CSV export, with spreadsheet formula injection defused
 
-### Phase 3: Market data (weeks 6–7) 🔶
-- 🔶 Provider abstraction (Twelve Data plus seeded demo market exist; no interface yet)
-- 🔶 Caching (15-minute in-memory) · ⬜ provider health checks
-- ⬜ Instrument lookup (name, sector, validity) for any ticker; per-portfolio news
+### Phase 3: Market data (weeks 6–7) ✅
+- ✅ One provider interface with two implementations: seeded demo market and Twelve Data
+- ✅ Postgres price cache with incremental top-ups, a per-minute request budget, stale-data fallback, no silent simulated prices in live mode; provider status in `/health`
+- ✅ Instrument lookup and search (name, exchange, currency, type); unknown tickers refused; per-portfolio news
 - ✅ Demo and live modes, labeled in the UI
-- ⬜ Instrument search, exchange metadata, currency conversion
+- ✅ Base currency per portfolio, with daily-rate conversion of prices, trades and dividends
+- Sectors beyond the built-in list need a paid data plan (`/profile`), so they stay "Unclassified"
 
 ### Phase 4: Quantitative analytics (weeks 8–9) 🔶
 - ✅ Benchmark, beta, alpha, correlation, Sortino, ES
@@ -105,4 +106,4 @@ microservices.
   tests green throughout.
 - **Market data terms:** check Twelve Data's terms before showing live data on a
   public deployment; the demo mode avoids the question.
-- **Currency:** USD only today; INR holdings need the Phase 3 currency conversion.
+- **Indian listings:** the free Twelve Data plan prices US listings only. NSE/BSE holdings need its paid plan or another provider behind the same interface.

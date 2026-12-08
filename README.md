@@ -12,7 +12,9 @@ validated and de-duplicated before anything is saved), and export it back.
 
 It runs with **no API keys**. Without keys it uses a
 deterministic simulated market, clearly labeled in the UI. Add a Twelve Data
-key to use real daily closes.
+key to use real daily closes, cached in Postgres so the free plan's limits
+stretch. Portfolios can be valued in rupees, euros or other currencies: a
+dollar stock in a rupee portfolio is converted at each day's rate.
 
 ![Overview](screenshots/overview.png)
 
@@ -44,7 +46,7 @@ frontend/  React + Vite. Hand-written SVG charts, no chart library.
 backend/   Node + Express 5, TypeScript. Accounts, sessions, portfolios; runs the engine.
    │  stdin: CSV sections (#securities, #trades, #benchmark, #prices)   stdout: one JSON report
 engine/    C++17, no dependencies. Parsing, FIFO ledger, risk math, JSON writer.
-   PostgreSQL 17 (Docker): users, sessions, portfolios. Plain-SQL migrations.
+   PostgreSQL 17 (Docker): users, sessions, portfolios, transactions, market-data cache. Plain-SQL migrations.
 ```
 
 The engine is a pure function from CSV to JSON. That keeps it testable
@@ -96,8 +98,12 @@ the columns `date,type,symbol,quantity,price,fee,amount,note`. Types are `BUY`,
 the shares held at that date is rejected, including one created by deleting or
 back-dating an earlier buy.
 
-Names and sectors come from `backend/data/securities.csv`; other tickers show
-as "Unclassified" until instrument lookup lands (Phase 3).
+The symbol field suggests tickers from the market-data provider as you type,
+and with a Twelve Data key an unknown ticker is refused. Each portfolio has a
+base currency: prices, fees and dividends are entered in the stock's own
+currency, deposits and withdrawals in the base currency. Sectors come from
+`backend/data/securities.csv` (the free data plan has none), so other stocks
+show as "Unclassified" and ETFs as "ETFs".
 
 Copy `backend/.env.example` to `backend/.env` and set `TWELVEDATA_API_KEY`
 for real daily closes, and `NEWSAPI_KEY` for headlines. With no news key, the
@@ -112,11 +118,10 @@ about 110 MB of RAM.
 
 ## Limitations
 
-- One currency (USD). Mixing USD and INR holdings needs FX conversion, which isn't built.
 - Daily closes only; "live" in demo mode is a simulated tick on the latest bar.
 - No stock splits yet, and dividends are entered by hand.
-- A symbol's price history must come from the provider; a ticker it doesn't know makes the whole portfolio fall back to simulated prices.
-- Twelve Data's free tier is rate-limited. Responses are cached for 15 minutes, so the first load with many symbols can be slow.
+- Twelve Data's free plan prices US listings only (Indian exchanges need its paid plan) and allows 8 requests a minute: a portfolio with more than 8 new symbols fills in over a couple of minutes, with a message saying so. After that, only new bars are fetched.
+- No sector data on the free plan beyond the built-in list.
 - Not investment advice. Built for learning portfolio math and full-stack design.
 
 ## License

@@ -3,7 +3,7 @@
 import { Router } from 'express'
 import { analyze, readData } from '../analytics.ts'
 import { HttpError } from '../http.ts'
-import { getNews } from '../market.js'
+import { getNews } from '../market.ts'
 
 const rows = (csv: string) => csv.split('\n').slice(1).filter(Boolean)
 

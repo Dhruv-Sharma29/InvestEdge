@@ -6,6 +6,7 @@ import type { Request, Response } from 'express'
 import type { PoolClient } from 'pg'
 import { analyze } from '../analytics.ts'
 import { parseCsv, toCsv } from '../csv.ts'
+import { getNews, lookupInstruments } from '../market.ts'
 import { pool } from '../db.ts'
 import { HttpError, idParam, notFound } from '../http.ts'
 import type { SessionUser } from './auth.ts'
@@ -138,9 +139,14 @@ const insert = (c: PoolClient, pid: number, t: Tx) => c.query(
    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${COLS}`,
   [pid, t.type, t.date, t.symbol, t.quantity, t.price, t.amount, t.fee, t.note])
 
-function bodyTx(body: unknown): Tx {
+const UNKNOWN_TICKER = 'Unknown ticker: pick one from the search suggestions'
+
+async function bodyTx(body: unknown): Promise<Tx> {
   const { tx, errors } = validateTx((body ?? {}) as Record<string, unknown>)
   if (errors) throw new HttpError(400, 'Invalid request', errors)
+  if (tx!.symbol && !(await lookupInstruments([tx!.symbol])).get(tx!.symbol)) {
+    throw new HttpError(400, 'Invalid request', { symbol: UNKNOWN_TICKER })
+  }
   return tx!
 }
 
@@ -156,23 +162,27 @@ const owned = async (req: Request, res: Response, next: () => void) => {
 }
 transactionsRouter.use('/transactions', owned)
 transactionsRouter.use('/analytics', owned)
+transactionsRouter.use('/news', owned)
 
+// `currencies` gives each symbol's trading currency, which its prices, fees and dividends are in.
 transactionsRouter.get('/transactions', async (_req, res) => {
   const pid = pidOf(res)
   const { rows } = await pool.query(
     `SELECT ${COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY trade_date DESC, (type = 'SELL') DESC, id DESC`, [pid])
-  res.json({ transactions: rows.map(toJson) })
+  const meta = await lookupInstruments(rows.flatMap((r) => (r.symbol ? [r.symbol] : [])))
+  const currencies = Object.fromEntries([...meta].map(([s, m]) => [s, m?.currency ?? 'USD']))
+  res.json({ transactions: rows.map(toJson), currencies })
 })
 
 transactionsRouter.post('/transactions', async (req, res) => {
-  const tx = bodyTx(req.body)
+  const tx = await bodyTx(req.body)
   const row = await mutate(req, res, async (c, pid) => (await insert(c, pid, tx)).rows[0])
   res.status(201).json({ transaction: toJson(row) })
 })
 
 // Full replacement: the client sends the whole transaction, as when creating it.
 transactionsRouter.put('/transactions/:txId', async (req, res) => {
-  const tx = bodyTx(req.body)
+  const tx = await bodyTx(req.body)
   const txId = idParam(req, 'txId')
   const row = await mutate(req, res, async (c, pid) => {
     const { rows } = await c.query(
@@ -216,13 +226,17 @@ async function classify(csv: unknown, db: Pick<PoolClient, 'query'>, pid: number
 
   const existing = await db.query(`SELECT ${COLS} FROM transactions WHERE portfolio_id = $1`, [pid])
   const seen = new Set(existing.rows.map((r) => dupKey(r as unknown as Tx)))
+  const checked = data.map((cells) => (cells.length > cols.length ? null : validateTx(Object.fromEntries(cols.map((c, k) => [c, cells[k]])))))
+  // ponytail: looks up new tickers one at a time (cached afterwards); fine for the few dozen in a real import.
+  const meta = await lookupInstruments(checked.flatMap((c) => (c?.tx?.symbol ? [c.tx.symbol] : [])))
   const rows = data.map((cells, i) => {
     const line = i + 2 // 1-based, header is line 1
-    if (cells.length > cols.length) {
+    const { tx, errors } = checked[i] ?? {}
+    if (!checked[i]) {
       return { line, status: 'error' as const, errors: { row: `Has ${cells.length} cells but the header has ${cols.length}` } }
     }
-    const { tx, errors } = validateTx(Object.fromEntries(cols.map((c, k) => [c, cells[k]])))
     if (errors) return { line, status: 'error' as const, errors }
+    if (tx!.symbol && !meta.get(tx!.symbol)) return { line, status: 'error' as const, errors: { symbol: UNKNOWN_TICKER } }
     const key = dupKey(tx!)
     if (seen.has(key)) return { line, status: 'duplicate' as const, transaction: tx! }
     seen.add(key)
@@ -262,11 +276,27 @@ transactionsRouter.get('/analytics', async (_req, res) => {
   const txs = rows.map(toJson)
   if (!txs.length) return void res.json({ empty: true })
   const symbols = [...new Set(txs.flatMap((t) => (t.symbol ? [t.symbol] : [])))]
+  const { rows: [p] } = await pool.query('SELECT base_currency FROM portfolios WHERE id = $1', [pid])
   res.json(await analyze({
+    baseCurrency: p.base_currency,
     symbols,
     trades: txs.filter((t) => t.type === 'BUY' || t.type === 'SELL')
       .map((t) => `${t.date},${t.symbol},${t.type},${t.quantity},${t.price},${t.fee}`),
     cash: txs.filter((t) => t.type !== 'BUY' && t.type !== 'SELL')
       .map((t) => `${t.date},${t.type},${t.symbol ?? ''},${t.amount}`),
   }))
+})
+
+// Headlines naming the companies still held, largest cost first.
+transactionsRouter.get('/news', async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT symbol FROM transactions WHERE portfolio_id = $1 AND type IN ('BUY', 'SELL') GROUP BY symbol
+     HAVING sum(CASE type WHEN 'BUY' THEN quantity ELSE -quantity END) > 0
+     ORDER BY sum(CASE type WHEN 'BUY' THEN quantity * price ELSE -quantity * price END) DESC`, [pidOf(res)])
+  const meta = await lookupInstruments(rows.map((r) => r.symbol))
+  try {
+    res.json(await getNews(rows.map((r) => meta.get(r.symbol)?.name ?? r.symbol)))
+  } catch (e) {
+    throw new HttpError(502, (e as Error).message)
+  }
 })

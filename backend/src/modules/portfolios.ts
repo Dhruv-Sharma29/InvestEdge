@@ -3,6 +3,7 @@
 import { Router } from 'express'
 import type { Response } from 'express'
 import { pool } from '../db.ts'
+import { CURRENCIES } from '../market.ts'
 import { Checker, HttpError, idParam, notFound, PG_UNIQUE_VIOLATION } from '../http.ts'
 import { requireAuth } from './auth.ts'
 import type { SessionUser } from './auth.ts'
@@ -30,7 +31,7 @@ portfoliosRouter.post('/', async (req, res) => {
   const c = new Checker()
   const name = c.string(req.body, 'name', { max: 100 })
   const currency = req.body?.baseCurrency ?? 'USD'
-  c.check(typeof currency === 'string' && /^[A-Z]{3}$/.test(currency), 'baseCurrency', 'Use a 3-letter currency code, e.g. USD')
+  c.check((CURRENCIES as readonly unknown[]).includes(currency), 'baseCurrency', `Use one of ${CURRENCIES.join(', ')}`)
   c.done()
   try {
     const { rows } = await pool.query(
@@ -49,7 +50,7 @@ portfoliosRouter.get('/:id', async (req, res) => {
   res.json({ portfolio: toJson(rows[0]) })
 })
 
-// Only the name is editable: changing base currency needs FX conversion (Phase 3).
+// Only the name is editable. The base currency is fixed: deposits and withdrawals are recorded in it.
 portfoliosRouter.patch('/:id', async (req, res) => {
   const id = idParam(req)
   const c = new Checker()

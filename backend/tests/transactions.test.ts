@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { before, describe, test } from 'node:test'
 import { call, pool, register } from './helpers.ts'
+import { rateOn } from '../src/analytics.ts'
+import { demoCloses, demoFx } from '../src/market.ts'
 
 let alice = ''
 let bob = ''
@@ -238,5 +240,51 @@ describe('portfolio analytics', () => {
     assert.equal(t.cost, 2001)
     assert.equal(r.json.holdings[0].symbol, 'AAPL')
     assert.equal(r.json.source, 'demo')
+  })
+})
+
+describe('currencies and market data', () => {
+  test('a rupee portfolio holding a dollar stock is converted at each day\'s rate', async () => {
+    const p = (await call('POST', '/api/v1/portfolios', { cookie: alice, body: { name: 'Rupees', baseCurrency: 'INR' } })).json.portfolio.id
+    await add({ type: 'DEPOSIT', date: '2026-01-02', amount: '100000' }, p) // rupees
+    await add({ type: 'BUY', date: '2026-01-05', symbol: 'AAPL', quantity: '2', price: '200', fee: '1' }, p) // dollars
+    await add({ type: 'DIVIDEND', date: '2026-02-02', symbol: 'AAPL', amount: '3' }, p) // dollars
+    const r = await call('GET', `/api/v1/portfolios/${p}/analytics`, { cookie: alice })
+    assert.equal(r.status, 200)
+    const fx = demoFx('USD/INR')
+    const close = (v: number, want: number) => assert.ok(Math.abs(v / want - 1) < 1e-8, `${v} vs ${want}`)
+    assert.equal(r.json.baseCurrency, 'INR')
+    assert.equal(r.json.fx[0].pair, 'USD/INR')
+    close(r.json.totals.cost, 401 * rateOn(fx, '2026-01-05'))
+    close(r.json.totals.dividends, 3 * rateOn(fx, '2026-02-02'))
+    close(r.json.totals.cash, 100000 - 401 * rateOn(fx, '2026-01-05') + 3 * rateOn(fx, '2026-02-02'))
+    assert.equal(r.json.totals.netContributions, 100000, 'deposits are already in rupees')
+    // The latest price is the dollar close times the latest rate (the demo's last bar wiggles, so 1%).
+    const usd = demoCloses(['AAPL']).at(-1)!.close
+    assert.ok(Math.abs(r.json.holdings[0].price / r.json.fx[0].rate / usd - 1) < 0.01)
+    assert.equal(r.json.fx[0].rate, rateOn(fx, r.json.asOf), 'the rate shown is the one that valued the holdings')
+  })
+
+  test('only supported base currencies are accepted', async () => {
+    const r = await call('POST', '/api/v1/portfolios', { cookie: alice, body: { name: 'Odd', baseCurrency: 'XYZ' } })
+    assert.equal(r.status, 400)
+    assert.match(r.json.error.details.baseCurrency, /USD, INR/)
+  })
+
+  test('instrument search needs an account and a query', async () => {
+    assert.equal((await call('GET', '/api/v1/market/search?q=app')).status, 401)
+    assert.equal((await call('GET', '/api/v1/market/search', { cookie: alice })).status, 400)
+    const r = await call('GET', '/api/v1/market/search?q=app', { cookie: alice })
+    assert.equal(r.json.results[0].symbol, 'AAPL')
+  })
+
+  test('portfolio news is owner-only; without a NewsAPI key it is empty, not invented', async () => {
+    assert.deepEqual((await call('GET', `/api/v1/portfolios/${pid}/news`, { cookie: alice })).json, { source: 'demo', articles: [] })
+    assert.equal((await call('GET', `/api/v1/portfolios/${pid}/news`, { cookie: bob })).status, 404)
+  })
+
+  test('the transaction list says which currency each symbol trades in', async () => {
+    const r = await call('GET', tx(), { cookie: alice })
+    assert.equal(r.json.currencies.AAPL, 'USD')
   })
 })

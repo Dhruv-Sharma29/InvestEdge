@@ -9,7 +9,7 @@ const SLOTS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23',
 const C = { value: SLOTS[0], cost: '#9c9c9c', drawdown: '#eb6263', weight: SLOTS[0], risk: SLOTS[1], cash: '#5e5e5e' }
 const BASE_VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk']]
 const DEMO_VIEWS = [...BASE_VIEWS, ['news', 'News']]
-const PORTFOLIO_VIEWS = [...BASE_VIEWS, ['transactions', 'Transactions']]
+const PORTFOLIO_VIEWS = [...BASE_VIEWS, ['news', 'News'], ['transactions', 'Transactions']]
 const PAGES = { login: 'Sign in', register: 'Create account', portfolios: 'Portfolios' }
 const RANGES = [['1M', 30], ['3M', 91], ['6M', 182], ['1Y', 365], ['All', Infinity]]
 const REFRESH_MS = 15_000
@@ -370,10 +370,13 @@ function Risk({ p }) {
   )
 }
 
-function News() {
-  const { data, error, loading } = usePoll('/api/v1/demo/news', 0)
+function News({ url }) {
+  const { data, error, loading } = usePoll(url, 0)
   if (loading && !data) return <Card title="News"><p className="muted">Loading headlines…</p></Card>
   if (error) return <Card title="News"><p className="down">Couldn't load news: {error}</p></Card>
+  if (!data.articles.length && data.source === 'newsapi') {
+    return <Card title="News"><p className="muted">No recent headlines name the companies you hold.</p></Card>
+  }
   if (!data.articles.length) {
     return (
       <Card title="News">
@@ -404,10 +407,10 @@ function News() {
 
 // ---------- shell ----------
 
-function Dashboard({ route, p, poll, onChanged }) {
+function Dashboard({ route, p, poll, onChanged, currency }) {
   const { view, pid } = route
-  if (view === 'transactions') return <TransactionsView pid={pid} onChanged={onChanged} />
-  if (view === 'news') return <News />
+  if (view === 'transactions') return <TransactionsView pid={pid} currency={currency} onChanged={onChanged} />
+  if (view === 'news') return <News url={pid ? `/api/v1/portfolios/${pid}/news` : '/api/v1/demo/news'} />
   if (!p) return null
   if (p.empty) {
     return (
@@ -422,6 +425,7 @@ function Dashboard({ route, p, poll, onChanged }) {
   return (
     <>
       {poll.error && <div className="banner">Couldn't refresh ({poll.error}). Showing the last good data.</div>}
+      {!poll.error && p.warning && p.source !== 'demo' && <div className="banner">{p.warning}</div>}
       {view === 'overview' && <Overview p={p} prefix={pid ? `#/p/${pid}/` : '#/'} />}
       {view === 'holdings' && <Holdings p={p} />}
       {view === 'activity' && <Activity p={p} />}
@@ -457,6 +461,8 @@ export default function App() {
   const viewTitle = isDash ? views.find(([k]) => k === route.view)[1] : PAGES[route.page]
   const title = isDash && route.pid ? `${current?.name ?? 'Portfolio'} · ${viewTitle}` : viewTitle
   useEffect(() => { document.title = `${title} · InvestEdge` }, [title])
+  const currency = route.pid ? p?.baseCurrency ?? current?.baseCurrency : 'USD'
+  f.setCurrency(currency)
 
   // Signed-out visitors on a private page go to sign in; signed-in ones don't need the auth pages.
   // Reads the live hash, not route state, so a sign-out that already moved to the demo isn't bounced to sign in.
@@ -521,6 +527,11 @@ export default function App() {
               {p && !p.empty && (p.source === 'demo'
                 ? <span className="badge warn" title={p.warning ?? 'No TWELVEDATA_API_KEY set'}><span aria-hidden="true">◆</span> {route.pid ? 'Simulated prices' : 'Demo data · simulated prices'}</span>
                 : <span className="badge"><span className="dot" /> Live · Twelve Data</span>)}
+              {p?.fx?.length > 0 && (
+                <span className="muted small" title="Prices, trades and dividends converted at each day's closing rate">
+                  In {p.baseCurrency} · {p.fx.map((x) => `${x.pair} ${x.rate.toFixed(4)}`).join(' · ')}
+                </span>
+              )}
               {p?.asOf && <span className="muted small">As of {f.date(p.asOf)}</span>}
               {poll.updated && <span className={`muted small ${poll.loading ? 'pulse' : ''}`}>Updated {poll.updated.toLocaleTimeString()}</span>}
             </div>
@@ -535,6 +546,8 @@ export default function App() {
         {isDash && url && !p && poll.error && (
           poll.status === 404
             ? <Card title="Portfolio not found"><p className="muted">It may have been deleted. <a className="link" href="#/portfolios">Back to your portfolios</a></p></Card>
+            : poll.status === 502 || poll.status === 503
+              ? <Card title="Prices aren't available yet"><p className="down">{poll.error}</p><p className="muted">Retrying automatically.</p></Card>
             : poll.status !== 401 && (
               <Card title="Can't reach the analytics API">
                 <p className="down">{poll.error}</p>
@@ -546,7 +559,7 @@ export default function App() {
 
         {isDash && (!route.pid || user) && (
           <div className="view">
-            <Dashboard route={route} p={p} poll={poll} onChanged={() => { poll.reload(); loadPortfolios().catch(() => {}) }} />
+            <Dashboard route={route} p={p} poll={poll} currency={currency} onChanged={() => { poll.reload(); loadPortfolios().catch(() => {}) }} />
           </div>
         )}
 

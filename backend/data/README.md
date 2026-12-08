@@ -9,7 +9,7 @@
 | `cash.csv` | A fictional opening deposit, a withdrawal, a fee and four dividends |
 
 The trade prices were generated from the demo market simulation in
-`backend/src/market.js` (seeded, starting 2025-12-01), so every fill matches the
+`backend/src/market.ts` (seeded, starting 2025-12-01), so every fill matches the
 simulated close for its date. That makes the book internally consistent in demo
 mode.
 

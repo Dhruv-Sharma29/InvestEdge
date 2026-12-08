@@ -54,8 +54,12 @@ export function AuthPage({ mode, onAuthed }) {
 
 // ---------- portfolio list ----------
 
+// Matches CURRENCIES in backend/src/market.ts.
+const CURRENCIES = ['USD', 'INR', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF', 'SGD']
+
 export function PortfoliosPage({ portfolios, reload }) {
   const [name, setName] = useState('')
+  const [baseCurrency, setBaseCurrency] = useState('USD')
   const [err, setErr] = useState(null)
   const [editing, setEditing] = useState(null) // { id, name }
   const id = useId()
@@ -66,7 +70,7 @@ export function PortfoliosPage({ portfolios, reload }) {
   }
   const create = (e) => {
     e.preventDefault()
-    run(async () => { await api('POST', '/api/v1/portfolios', { name }); setName('') })
+    run(async () => { await api('POST', '/api/v1/portfolios', { name, baseCurrency }); setName('') })
   }
   const rename = (e) => {
     e.preventDefault()
@@ -116,8 +120,16 @@ export function PortfoliosPage({ portfolios, reload }) {
         <form className="inline-form" onSubmit={create}>
           <label htmlFor={`${id}-name`} className="sr-only">Portfolio name</label>
           <input id={`${id}-name`} placeholder="e.g. Retirement" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+          <label htmlFor={`${id}-cur`} className="sr-only">Base currency</label>
+          <select id={`${id}-cur`} value={baseCurrency} onChange={(e) => setBaseCurrency(e.target.value)}>
+            {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
+          </select>
           <button className="btn primary" disabled={!name.trim()}>Create</button>
         </form>
+        <p className="muted small">
+          The base currency is what the portfolio is valued in, and what deposits and withdrawals are recorded in. It can't be
+          changed later. Stocks priced in another currency are converted at each day's rate.
+        </p>
       </Card>
     </>
   )
@@ -137,12 +149,35 @@ const LABEL = { symbol: 'Symbol', quantity: 'Quantity', price: 'Price per share'
 const today = () => new Date().toISOString().slice(0, 10)
 const blank = { type: 'BUY', date: today(), symbol: '', quantity: '', price: '', fee: '', amount: '', note: '' }
 
-function TxForm({ initial, onSave, onCancel }) {
+const STOCK_TYPES = ['BUY', 'SELL', 'DIVIDEND']
+
+function TxForm({ initial, onSave, onCancel, currency, currencies }) {
   const [t, setT] = useState(initial)
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [hits, setHits] = useState([])
   const id = useId()
-  const set = (k) => (e) => setT({ ...t, [k]: e.target.value })
+  const set = (k) => (e) => setT({ ...t, [k]: k === 'symbol' ? e.target.value.toUpperCase() : e.target.value })
+
+  // Ticker suggestions as you type, from the market data provider (a native datalist, no widget).
+  const hasSymbol = STOCK_TYPES.includes(t.type)
+  useEffect(() => {
+    const q = t.symbol.trim()
+    if (!hasSymbol || !q) return setHits([])
+    let alive = true
+    const timer = setTimeout(() => {
+      api('GET', `/api/v1/market/search?q=${encodeURIComponent(q)}`).then((r) => alive && setHits(r.results), () => {})
+    }, 250)
+    return () => { alive = false; clearTimeout(timer) }
+  }, [t.symbol, hasSymbol])
+  const picked = hits.find((h) => h.symbol === t.symbol)
+  const stockCurrency = picked?.currency ?? currencies?.[t.symbol]
+  const hint = (k) => {
+    if (k === 'symbol') return picked ? `${picked.name} · ${picked.exchange ?? ''} · ${picked.currency}` : null
+    if (k === 'price' || k === 'fee' || (k === 'amount' && t.type === 'DIVIDEND')) return stockCurrency ? `In ${stockCurrency}` : "In the stock's trading currency"
+    if (k === 'amount') return currency ? `In ${currency}` : null
+    return null
+  }
 
   const submit = async (e) => {
     e.preventDefault()
@@ -153,7 +188,7 @@ function TxForm({ initial, onSave, onCancel }) {
     try { await onSave(body) } catch (e2) { setErr(e2) } finally { setBusy(false) }
   }
   const input = (k, props = {}) => (
-    <Field key={k} id={`${id}-${k}`} label={LABEL[k]} error={err?.details?.[k]}>
+    <Field key={k} id={`${id}-${k}`} label={LABEL[k]} error={err?.details?.[k]} hint={hint(k)}>
       <input id={`${id}-${k}`} value={t[k] ?? ''} onChange={set(k)} aria-invalid={!!err?.details?.[k]} {...props} />
     </Field>
   )
@@ -170,9 +205,12 @@ function TxForm({ initial, onSave, onCancel }) {
           <input id={`${id}-date`} type="date" max={today()} value={t.date} onChange={set('date')} aria-invalid={!!err?.details?.date} />
         </Field>
         {FIELDS[t.type].map((k) => input(k, k === 'symbol'
-          ? { placeholder: 'AAPL', autoCapitalize: 'characters', spellCheck: false, maxLength: 12 }
+          ? { placeholder: 'AAPL', autoCapitalize: 'characters', spellCheck: false, maxLength: 12, list: `${id}-symbols`, autoComplete: 'off' }
           : { inputMode: 'decimal', placeholder: k === 'fee' ? '0' : '' }))}
       </div>
+      <datalist id={`${id}-symbols`}>
+        {hits.map((h) => <option key={h.symbol} value={h.symbol}>{`${h.name} · ${h.exchange ?? ''} · ${h.currency}`}</option>)}
+      </datalist>
       {input('note', { maxLength: 500, placeholder: 'Optional' })}
       {err && !Object.keys(err.details ?? {}).length && <p className="field-error" role="alert">{err.message}</p>}
       <div className="row-actions">
@@ -256,13 +294,16 @@ function ImportPanel({ pid, onDone, onCancel }) {
 
 const dec = (v, fmt) => (v == null ? <span className="muted">—</span> : fmt(Number(v)))
 
-export function TransactionsView({ pid, onChanged }) {
+export function TransactionsView({ pid, onChanged, currency }) {
   const [list, setList] = useState(null)
+  const [currencies, setCurrencies] = useState({})
   const [mode, setMode] = useState(null) // 'add' | 'import' | { edit: tx }
   const [msg, setMsg] = useState(null)
   const base = `/api/v1/portfolios/${pid}/transactions`
 
-  const load = () => api('GET', base).then((r) => setList(r.transactions), (e) => setMsg({ error: e.message }))
+  const load = () => api('GET', base).then((r) => { setList(r.transactions); setCurrencies(r.currencies ?? {}) }, (e) => setMsg({ error: e.message }))
+  // Trades and dividends are in the stock's currency; cash movements in the base currency.
+  const m = (t) => (v) => f.moneyIn(v, STOCK_TYPES.includes(t.type) ? currencies[t.symbol] : currency)
   useEffect(() => { setList(null); setMode(null); load() }, [pid])
 
   const changed = async (text) => {
@@ -290,9 +331,9 @@ export function TransactionsView({ pid, onChanged }) {
       >
         {msg?.error && <div className="banner" role="alert">{msg.error}</div>}
         {msg?.ok && <p className="ok-msg" role="status">{msg.ok}</p>}
-        {mode === 'add' && <TxForm key="add" initial={blank} onCancel={() => setMode(null)}
+        {mode === 'add' && <TxForm key="add" initial={blank} currency={currency} currencies={currencies} onCancel={() => setMode(null)}
           onSave={async (body) => { await api('POST', base, body); await changed('Transaction added.') }} />}
-        {mode?.edit && <TxForm key={`edit-${mode.edit.id}`} initial={{ ...blank, ...Object.fromEntries(Object.entries(mode.edit).map(([k, v]) => [k, v ?? ''])) }}
+        {mode?.edit && <TxForm key={`edit-${mode.edit.id}`} currency={currency} currencies={currencies} initial={{ ...blank, ...Object.fromEntries(Object.entries(mode.edit).map(([k, v]) => [k, v ?? ''])) }}
           onCancel={() => setMode(null)}
           onSave={async (body) => { await api('PUT', `${base}/${mode.edit.id}`, body); await changed('Transaction updated.') }} />}
         {mode === 'import' && <ImportPanel pid={pid} onCancel={() => setMode(null)}
@@ -318,9 +359,9 @@ export function TransactionsView({ pid, onChanged }) {
                     <td><TypePill type={t.type} /></td>
                     <td className="sym">{t.symbol ?? <span className="muted">—</span>}</td>
                     <td className="r num">{dec(t.quantity, f.qty)}</td>
-                    <td className="r num">{dec(t.price, f.money)}</td>
-                    <td className="r num">{t.fee === '0' ? <span className="muted">—</span> : dec(t.fee, f.money)}</td>
-                    <td className="r num">{dec(t.amount ?? (t.quantity && String(Number(t.quantity) * Number(t.price))), f.money)}</td>
+                    <td className="r num">{dec(t.price, m(t))}</td>
+                    <td className="r num">{t.fee === '0' ? <span className="muted">—</span> : dec(t.fee, m(t))}</td>
+                    <td className="r num">{dec(t.amount ?? (t.quantity && String(Number(t.quantity) * Number(t.price))), m(t))}</td>
                     <td className="muted ellipsis note-cell" title={t.note ?? ''}>{t.note}</td>
                     <td className="r row-actions">
                       <button className="btn small-btn" onClick={() => { setMode({ edit: t }); setMsg(null) }} aria-label={`Edit ${TYPE_LABEL[t.type]} on ${t.date}`}>Edit</button>

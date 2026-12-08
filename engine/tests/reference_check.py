@@ -5,7 +5,7 @@ and fails if any metric differs by more than 1e-9 (relative).
 
 Usage: python3 reference_check.py <engine-input.csv> <engine-output.json>
 The fixture tests/fixtures/sample_input.csv is the demo book with simulated prices
-frozen at 2026-12-07 (backend/market.js demoCloses), so the check is reproducible.
+frozen at 2026-12-07 (backend/src/market.ts demoCloses), so the check is reproducible.
 """
 import json
 import math
