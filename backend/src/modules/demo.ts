@@ -4,7 +4,7 @@ import { Router } from 'express'
 import { analyze, historyStart, labParams, rateOn, readData } from '../analytics.ts'
 import type { Lab } from '../analytics.ts'
 import { askQuestion, ASK_LAB, readQuestion } from '../ask.ts'
-import { HttpError } from '../http.ts'
+import { HttpError, rateLimit } from '../http.ts'
 import { getCloses, getNews } from '../market.ts'
 
 const rows = (csv: string) => csv.split('\n').slice(1).filter(Boolean)
@@ -31,14 +31,15 @@ demoRouter.get('/portfolio', async (_req, res) => {
   res.json((await analyzeDemo()).response)
 })
 
-// ponytail: public and CPU-bound (up to 10k paths x 1260 days, ~0.2 s); per-IP limits come with Phase 7.
-demoRouter.post('/lab', async (req, res) => {
+// Public and CPU-bound (up to 10k paths x 1260 days, ~0.2 s), so limited per client address.
+demoRouter.post('/lab', rateLimit(20, 60_000), async (req, res) => {
   const run = await analyzeDemo(labParams(req.body))
   res.json({ ...run.context, asOf: run.report.asOf, lab: run.report.lab })
 })
 
-// ponytail: public, so anyone spends the owner's free Gemini quota; ASK_CALLS_PER_MINUTE caps it per process.
-demoRouter.post('/ask', async (req, res) => {
+// Public, so anyone spends the owner's free Gemini quota: a few questions a minute and a day per client
+// address, under ASK_CALLS_PER_MINUTE for the whole process.
+demoRouter.post('/ask', rateLimit(2, 60_000), rateLimit(20, 86_400_000), async (req, res) => {
   const question = readQuestion(req.body)
   res.json(await askQuestion((await analyzeDemo(ASK_LAB)).response, question))
 })

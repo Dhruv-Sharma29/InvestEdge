@@ -84,11 +84,14 @@ Legend: ✅ done · 🔶 partial · ⬜ not started
 - ✅ Evaluation set: every number cited must match the engine (checked on every answer; `npm run eval:ask` runs 8 fixed questions against the real model: 8/8 on 2026-12-08 with `gemini-3.5-flash-lite`)
 - ✅ News relevance scoring (position size × title or summary mention × recency) and deduplication (title word overlap, other outlets kept)
 
-### Phase 7: Security and deployment (weeks 14–15) 🔶
+### Phase 7: Security and deployment (weeks 14–15) ✅
 - ✅ Production Docker image, Compose stack and Caddy HTTPS with security headers, sized for a free Google Cloud e2-micro ([deployment.md](deployment.md)); CI builds the image
-- 🔶 Rate limiting (login only) · ⬜ security tests, monitoring
-- 🔶 Nightly database backups · ⬜ account deletion · 🔶 data export (transactions CSV)
-- ⬜ End-to-end tests
+- ✅ Rate limits per address or account on sign-in, sign-up, account deletion, the public demo lab and Ask InvestEdge, and the signed-in lab, Ask InvestEdge and CSV import, with `Retry-After`
+- ✅ Security tests: a session on every private route, ownership on every portfolio route (and on child ids), CSRF, oversized bodies (found a 500, now 413), no stack traces in errors, SQL as data, rate limits
+- ✅ Monitoring: `/health` answers 503 when the database or engine is down (for an uptime monitor) and reports uptime, memory and 5xx counts; JSON request logs with request ids; Docker log rotation
+- ✅ Account deletion (password confirmed, cascades) · full data export (JSON: portfolios, transactions, snapshots with reports) · per-portfolio transactions CSV
+- ✅ Nightly database backups, kept 14 days on the VM (copying them off the VM is the owner's step, see [deployment.md](deployment.md))
+- ✅ End-to-end test in Chrome (Playwright): the demo, sign-up, portfolio, manual and CSV transactions, a session ended elsewhere, data download, account deletion; runs in CI
 
 ### Phase 8: Demonstration (week 16) ⬜
 - ⬜ Demo datasets and walkthrough recording

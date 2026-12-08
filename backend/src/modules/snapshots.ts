@@ -15,10 +15,10 @@ const unzip = promisify(gunzip)
 const MAX_PER_PORTFOLIO = 50
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
 
-const SUMMARY = `id, created_at, note, contract, engine_version, input_sha256,
+export const SUMMARY = `id, created_at, note, contract, engine_version, input_sha256,
   report->>'asOf' AS as_of, (report->'totals'->>'value')::float8 AS value, context->>'source' AS source,
   context->>'baseCurrency' AS base_currency`
-const summary = (r: Record<string, unknown>) => ({
+export const summary = (r: Record<string, unknown>) => ({
   id: Number(r.id), createdAt: r.created_at, note: r.note, contract: r.contract, engineVersion: r.engine_version,
   inputSha256: r.input_sha256, asOf: r.as_of, value: r.value, source: r.source, baseCurrency: r.base_currency,
 })

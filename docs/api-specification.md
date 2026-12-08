@@ -21,9 +21,10 @@ carry a `requestId` that matches the server log line and the
 | 403 | Cross-origin write blocked |
 | 404 | Not found, including a resource that belongs to another user |
 | 409 | Duplicate (email, or portfolio name for this user) |
-| 422 | The change would make a sell exceed the shares held at that date |
+| 413 | Body over 1 MB |
 | 415 | Write request without a JSON body |
-| 429 | Too many login attempts |
+| 422 | The change would make a sell exceed the shares held at that date |
+| 429 | Rate limit reached; `Retry-After` gives the seconds to wait |
 | 502 | Analytics engine or an upstream provider failed |
 | 503 | Database unavailable, or the market-data provider's per-minute limit reached before a symbol had any prices (retry in a minute) |
 
@@ -38,7 +39,9 @@ this blocks cross-site form posts.
 
 ## Health
 
-`GET /health` returns `{ ok, engine, database: "ok" | "unavailable", market, ask }`.
+`GET /health` returns `{ ok, engine, database: "ok" | "unavailable", market, ask, uptimeSeconds, memoryMb, requests, serverErrors }`,
+with status 503 and `ok: false` when the database is unreachable or the engine binary is missing.
+`requests` and `serverErrors` count API responses since the process started.
 `ask` is `{ provider: "gemini" | "off", model }`.
 `market` is `{ provider: "demo" | "twelvedata", creditsLeftThisMinute, lastSuccess, lastError }`.
 The health check never calls the provider; it reports what the last real request saw.
@@ -51,10 +54,27 @@ The health check never calls the provider; it reports what the last real request
 | POST | `/auth/login` | `{ email, password }` | 200 `{ user }` and a new session cookie |
 | POST | `/auth/logout` | none | 204; deletes the session on the server and clears the cookie |
 | GET | `/auth/me` | none | 200 `{ user }` |
+| GET | `/auth/me/export` | none | 200, a JSON file download: `{ exportedAt, user: { email, createdAt }, portfolios: [{ name, baseCurrency, createdAt, transactions[], snapshots[] }] }`; each snapshot carries its summary and full report |
+| DELETE | `/auth/me` | `{ password }` | 204; deletes the account with its sessions, portfolios, transactions and snapshots, and clears the cookie. A wrong password is 400 with `details.password` |
 
 A wrong password and an unknown email return the same 401 message, and take
-the same time. After 10 failed logins for one email from one IP within 15
-minutes, further attempts return 429 until the window ends.
+the same time.
+
+**Rate limits.** In memory, per process, fixed windows. Over the limit is 429 with `Retry-After`.
+
+| Route | Limit | Counted per |
+|---|---|---|
+| `POST /auth/login` | 10 failures in 15 minutes; a success resets it | client address and email |
+| `POST /auth/register` | 10 an hour | client address |
+| `DELETE /auth/me` | 10 in 15 minutes | account |
+| `POST /demo/lab` | 20 a minute | client address |
+| `POST /demo/ask` | 2 a minute and 20 a day | client address |
+| `POST /portfolios/:id/lab` | 30 a minute | account |
+| `POST /portfolios/:id/transactions/import` | 30 a minute (previews count) | account |
+| `POST /portfolios/:id/ask` | 50 a day | account |
+
+Requests that fail validation still count. Behind a proxy, set `TRUST_PROXY` so
+the client address comes from `X-Forwarded-For`.
 
 ## Portfolios (sign-in required)
 

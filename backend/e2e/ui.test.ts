@@ -1,0 +1,111 @@
+// End-to-end: the built frontend (frontend/dist) served by the API on the test database, driven in
+// the system's Chrome. Run: npm --prefix frontend run build && npm run test:e2e
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { after, before, test } from 'node:test'
+import { chromium } from 'playwright-core'
+import type { Browser, Page } from 'playwright-core'
+import { base, pool, PASSWORD } from '../tests/helpers.ts'
+
+const EMAIL = 'e2e@example.com'
+let browser: Browser
+let page: Page
+const errors: string[] = []
+
+before(async () => {
+  browser = await chromium.launch({ channel: 'chrome' })
+  page = await browser.newPage({ acceptDownloads: true })
+  page.setDefaultTimeout(10_000)
+  page.on('pageerror', (e) => errors.push(e.message))
+})
+after(async () => { await browser?.close() })
+
+const h1 = (name: string) => page.getByRole('heading', { level: 1, name, exact: true }).waitFor()
+const nav = (name: string) => page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name, exact: true }).click()
+const portfolioId = async () => Number((await pool.query('SELECT p.id FROM portfolios p JOIN users u ON u.id = p.user_id WHERE u.email = $1', [EMAIL])).rows[0].id)
+
+test('the demo works signed out, and each view replaces the last', async () => {
+  await page.goto(`${base()}/#/overview`)
+  await h1('Overview')
+  await page.getByText('Demo data · simulated prices').waitFor()
+  await nav('News')
+  await page.getByText('Headlines need a NewsAPI key').waitFor()
+  await nav('Holdings')
+  await h1('Holdings')
+  assert.equal(await page.getByText('Headlines need a NewsAPI key').count(), 0)
+  await nav('Lab')
+  await page.getByRole('heading', { name: 'Efficient frontier' }).waitFor()
+})
+
+test('sign up, create a portfolio, add and import transactions, see analytics', async () => {
+  await page.getByRole('link', { name: 'Create account' }).click()
+  await page.getByLabel('Email').fill(EMAIL)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await h1('Portfolios')
+
+  await page.getByLabel('Portfolio name').fill('E2E')
+  await page.getByRole('button', { name: 'Create' }).click()
+  await page.getByRole('link', { name: 'E2E' }).click()
+  await page.getByText('Nothing to analyze yet').waitFor()
+  await page.getByRole('link', { name: 'Go to transactions' }).click()
+
+  await page.getByRole('button', { name: 'Add transaction' }).click()
+  await page.getByLabel('Type').selectOption('DEPOSIT')
+  await page.getByLabel('Date').fill('2026-01-02')
+  await page.getByLabel('Amount').fill('20000')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Delete Deposit on 2026-01-02' }).waitFor()
+
+  await page.getByRole('button', { name: 'Import CSV' }).click()
+  await page.getByLabel('…or paste it').fill('date,type,symbol,quantity,price\n2026-01-05,BUY,MSFT,10,400\n2026-01-05,BUY,JPM,20,200')
+  await page.getByRole('button', { name: 'Preview' }).click()
+  await page.getByRole('button', { name: /^Import 2/ }).click()
+  await page.getByText('Imported 2 transactions.').waitFor()
+
+  await nav('Holdings')
+  await page.getByRole('cell', { name: 'MSFT' }).first().waitFor()
+  await page.getByRole('cell', { name: 'JPM' }).first().waitFor()
+})
+
+test('a session that ends elsewhere sends the next navigation to sign in, with nothing stale left', async () => {
+  await nav('News')
+  await page.getByRole('heading', { level: 2, name: 'News', exact: true }).waitFor()
+  await pool.query('DELETE FROM sessions') // signed out in another tab
+  await nav('Transactions') // a view with no analytics request: its own request must sign the page out
+  await h1('Sign in')
+  assert.equal(await page.getByRole('heading', { level: 2, name: 'News', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name: 'Transactions' }).count(), 0, 'demo views, not the portfolio\'s')
+
+  await page.getByLabel('Email').fill(EMAIL)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await h1('Portfolios')
+})
+
+test('download all data, then delete the account from the UI', async () => {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: /Download all my data/ }).click()])
+  const data = JSON.parse(await readFile((await download.path())!, 'utf8'))
+  assert.equal(data.user.email, EMAIL)
+  assert.equal(data.portfolios[0].transactions.length, 3)
+
+  const pid = await portfolioId()
+  await page.getByLabel('Delete account: enter your password').fill('wrong password!')
+  page.once('dialog', (d) => d.accept())
+  await page.getByRole('button', { name: 'Delete account' }).click()
+  await page.getByText('Incorrect password').waitFor()
+
+  await page.getByLabel('Delete account: enter your password').fill(PASSWORD)
+  page.once('dialog', (d) => d.accept())
+  await page.getByRole('button', { name: 'Delete account' }).click()
+  await h1('Overview')
+  await page.getByRole('link', { name: 'Create account' }).waitFor()
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM users WHERE email = $1', [EMAIL])).rows[0].n, 0)
+
+  await page.goto(`${base()}/#/p/${pid}/overview`)
+  await h1('Sign in')
+})
+
+test('no uncaught errors in the page', () => {
+  assert.deepEqual(errors, [])
+})

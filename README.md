@@ -80,12 +80,15 @@ Tests:
 
 ```bash
 npm test               # engine unit tests, Python cross-check, API typecheck and integration tests
-make -C engine check   # 21 metrics vs an independent Python implementation, to 1e-9
+npm run test:e2e       # builds the UI, then drives it in your installed Google Chrome
+make -C engine check   # every metric, the lab's optimality conditions and Monte Carlo vs an independent Python implementation
 ```
 
 The API tests run against a real Postgres (`investedge_test`, created by the
-compose file): registration, login throttling, session expiry, cross-user
-isolation and CSRF guards. The API is described in
+compose file). A security suite checks every private route for a session and
+every portfolio route against another user, rate limits, CSRF guards, error
+bodies and account deletion. The end-to-end test signs up, builds a portfolio,
+downloads its data and deletes the account in a real browser. The API is described in
 [docs/api-specification.md](docs/api-specification.md) and the tables in
 [docs/database-schema.md](docs/database-schema.md).
 

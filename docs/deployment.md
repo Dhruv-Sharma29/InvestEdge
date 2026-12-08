@@ -144,6 +144,27 @@ To restore a dump into an empty database:
 gunzip -c backups/investedge-YYYYMMDD-HHMMSS.sql.gz | docker compose -f compose.prod.yml exec -T db psql -U investedge investedge
 ```
 
+## Monitoring
+
+- **Uptime.** Point a free uptime monitor (UptimeRobot, or a Google Cloud uptime check) at
+  `https://<your domain>/api/v1/health`. It answers 503 when the database is unreachable or the
+  engine binary is missing, so the monitor alerts. The body also shows uptime, memory, request and
+  5xx counts since the last start, and how many market-data credits are left this minute.
+- **Logs.** The app writes one JSON line per API request (method, path, status, milliseconds,
+  user id, request id). A 500 response carries the same `requestId`, so a user's error report
+  leads to its log line and stack trace:
+
+  ```bash
+  docker compose -f compose.prod.yml logs app | grep '"status":5'
+  docker compose -f compose.prod.yml logs app | grep <requestId>
+  ```
+
+  Docker rotates the app and Caddy logs at 3 × 10 MB.
+- **Rate limits.** Per client address or account, in memory (they reset on restart): sign-in 10
+  failures per 15 minutes per address and email, sign-up 10 per hour, the public demo lab 20 a
+  minute, the public Ask InvestEdge 2 a minute and 20 a day; signed in, the lab 30 a minute, CSV import
+  30 a minute and Ask InvestEdge 50 a day per account. A limited request gets 429 with `Retry-After`.
+
 ## Updating
 
 ```bash

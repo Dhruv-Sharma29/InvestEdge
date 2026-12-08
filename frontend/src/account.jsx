@@ -135,6 +135,43 @@ export function PortfoliosPage({ portfolios, reload }) {
   )
 }
 
+// Download everything, or delete the account (password again, so an unattended browser can't).
+export function AccountCard({ onDeleted }) {
+  const [password, setPassword] = useState('')
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const id = useId()
+
+  const remove = async (e) => {
+    e.preventDefault()
+    if (!confirm('Delete your account, every portfolio, transaction and snapshot? This cannot be undone.')) return
+    setBusy(true)
+    setErr(null)
+    try {
+      await api('DELETE', '/api/v1/auth/me', { password })
+      onDeleted()
+    } catch (e2) {
+      setErr(e2)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card title="Your data">
+      <p><a className="btn" href="/api/v1/auth/me/export" download>Download all my data (JSON)</a></p>
+      <p className="muted small">Every portfolio with its transactions and saved snapshots, in one file.</p>
+      <form className="form" onSubmit={remove} noValidate>
+        <Field id={`${id}-pw`} label="Delete account: enter your password" error={err?.details?.password}>
+          <input id={`${id}-pw`} type="password" autoComplete="current-password" value={password}
+            aria-invalid={!!err?.details?.password} onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+        {err && !err.details?.password && <p className="field-error" role="alert">{err.message}</p>}
+        <p><button className="btn danger" disabled={busy || !password}>{busy ? 'Deleting…' : 'Delete account'}</button></p>
+      </form>
+    </Card>
+  )
+}
+
 // ---------- transactions ----------
 
 const FIELDS = {

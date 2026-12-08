@@ -45,8 +45,11 @@ export async function call(method: string, path: string, { body, cookie, headers
 }
 
 export const PASSWORD = 'correct horse battery'
+let clients = 0
 export async function register(email: string) {
-  const r = await call('POST', '/api/v1/auth/register', { body: { email, password: PASSWORD } })
+  // Each from its own client address, so suites stay under the per-address sign-up limit.
+  const headers = { 'x-forwarded-for': `198.51.100.${++clients % 250}` }
+  const r = await call('POST', '/api/v1/auth/register', { body: { email, password: PASSWORD }, headers })
   assert.equal(r.status, 201)
   return r.cookie
 }

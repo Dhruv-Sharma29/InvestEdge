@@ -29,11 +29,15 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://investedge:${POSTGRES_PASSWORD}@db:5432/investedge
-      TRUST_PROXY: "1" # behind Caddy: the login throttle needs the real client IP
+      TRUST_PROXY: "1" # behind Caddy: the rate limits need the real client IP
       TWELVEDATA_API_KEY: ${TWELVEDATA_API_KEY:-}
       NEWSAPI_KEY: ${NEWSAPI_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       NODE_OPTIONS: --max-old-space-size=192
     mem_limit: 320m
+    logging: &logs # rotate, so request logs can't fill the 30 GB disk
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
 
   caddy:
     image: caddy:2-alpine
@@ -48,6 +52,7 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
       GOMEMLIMIT: 48MiB # Go's GC respects this; without it Caddy can hit the 64m limit and be killed
+    logging: *logs
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data # certificates: keep this volume, or Caddy re-issues on every start

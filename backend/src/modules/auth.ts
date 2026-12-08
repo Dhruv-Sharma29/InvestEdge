@@ -4,11 +4,14 @@ import type { ScryptOptions } from 'node:crypto'
 import { Router } from 'express'
 import type { NextFunction, Request, Response } from 'express'
 import { dbReady, pool } from '../db.ts'
-import { Checker, HttpError, PG_UNIQUE_VIOLATION } from '../http.ts'
+import { Checker, HttpError, PG_UNIQUE_VIOLATION, rateLimit } from '../http.ts'
+import { log } from '../logger.ts'
+import { SUMMARY, summary } from './snapshots.ts'
+import { ENGINE_ORDER, TX_COLS, txJson } from './transactions.ts'
 
 export const COOKIE = 'ie_session'
 const SESSION_DAYS = 7
-const SECURE_COOKIE = process.env.NODE_ENV === 'production'
+const COOKIE_OPTS = { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/' } as const
 const SCRYPT = { N: 16384, r: 8, p: 1 }
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -51,9 +54,7 @@ async function startSession(res: Response, userId: number | string): Promise<voi
     `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + make_interval(days => $3))`,
     [sha256(token), userId, SESSION_DAYS],
   )
-  res.cookie(COOKIE, token, {
-    httpOnly: true, sameSite: 'lax', secure: SECURE_COOKIE, path: '/', maxAge: SESSION_DAYS * 86_400_000,
-  })
+  res.cookie(COOKIE, token, { ...COOKIE_OPTS, maxAge: SESSION_DAYS * 86_400_000 })
 }
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -70,17 +71,10 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   next()
 }
 
-// ponytail: in-memory and per process; move to Postgres or Redis if the API runs on several instances.
-const attempts = new Map<string, { count: number; resetAt: number }>()
-const MAX_ATTEMPTS = 10
-const WINDOW_MS = 15 * 60_000
-function throttle(key: string): void {
-  const now = Date.now()
-  if (attempts.size > 10_000) for (const [k, a] of attempts) if (a.resetAt < now) attempts.delete(k)
-  const a = attempts.get(key)
-  if (!a || a.resetAt < now) attempts.set(key, { count: 1, resetAt: now + WINDOW_MS })
-  else if (++a.count > MAX_ATTEMPTS) throw new HttpError(429, 'Too many attempts. Try again in 15 minutes.')
-}
+// Failed sign-ins per address and email; a success clears the count.
+const loginLimit = rateLimit(10, 15 * 60_000, (req) => `${req.ip}|${String(req.body?.email ?? '').trim().toLowerCase()}`)
+// Account creation per address: enough for a household, too few to farm accounts.
+const registerLimit = rateLimit(10, 60 * 60_000)
 
 function credentials(body: unknown, minPassword: number) {
   const c = new Checker()
@@ -93,7 +87,7 @@ function credentials(body: unknown, minPassword: number) {
 
 export const authRouter = Router()
 
-authRouter.post('/register', async (req, res) => {
+authRouter.post('/register', registerLimit, async (req, res) => {
   const { email, password } = credentials(req.body, 10)
   await dbReady()
   let id: string
@@ -110,15 +104,13 @@ authRouter.post('/register', async (req, res) => {
   res.status(201).json({ user: { id: Number(id), email } })
 })
 
-authRouter.post('/login', async (req, res) => {
+authRouter.post('/login', loginLimit, async (req, res) => {
   const { email, password } = credentials(req.body, 1)
-  const key = `${req.ip}|${email}`
-  throttle(key)
   await dbReady()
   const { rows } = await pool.query('SELECT id, password_hash FROM users WHERE email = $1', [email])
   const ok = await verifyPassword(password, rows[0]?.password_hash ?? (await DUMMY_HASH))
   if (!rows.length || !ok) throw new HttpError(401, 'Invalid email or password')
-  attempts.delete(key)
+  loginLimit.reset(req, res)
   await startSession(res, rows[0].id)
   res.json({ user: { id: Number(rows[0].id), email } })
 })
@@ -129,10 +121,53 @@ authRouter.post('/logout', async (req, res) => {
     await dbReady()
     await pool.query('DELETE FROM sessions WHERE token_hash = $1', [sha256(token)])
   }
-  res.clearCookie(COOKIE, { httpOnly: true, sameSite: 'lax', secure: SECURE_COOKIE, path: '/' })
+  res.clearCookie(COOKIE, COOKIE_OPTS)
   res.status(204).end()
 })
 
 authRouter.get('/me', requireAuth, (_req, res) => {
   res.json({ user: res.locals.user })
+})
+
+// Everything stored for this account, as one JSON file: portfolios, their transactions, and saved
+// snapshots with their reports. Market prices are shared caches, not account data, so they stay out.
+authRouter.get('/me/export', requireAuth, async (_req, res) => {
+  const user = res.locals.user as SessionUser
+  const [{ rows: [u] }, { rows: portfolios }] = await Promise.all([
+    pool.query('SELECT created_at FROM users WHERE id = $1', [user.id]),
+    pool.query('SELECT id, name, base_currency, created_at FROM portfolios WHERE user_id = $1 ORDER BY id', [user.id]),
+  ])
+  const ids = portfolios.map((p) => p.id)
+  const [{ rows: txs }, { rows: snaps }] = await Promise.all([
+    pool.query(`SELECT portfolio_id, ${TX_COLS} FROM transactions WHERE portfolio_id = ANY($1) ORDER BY ${ENGINE_ORDER}`, [ids]),
+    pool.query(`SELECT portfolio_id, ${SUMMARY}, report, context FROM analytics_snapshots WHERE portfolio_id = ANY($1) ORDER BY created_at`, [ids]),
+  ])
+  res.attachment('investedge-export.json').json({
+    exportedAt: new Date().toISOString(),
+    user: { email: user.email, createdAt: u.created_at },
+    portfolios: portfolios.map((p) => ({
+      name: p.name, baseCurrency: p.base_currency, createdAt: p.created_at,
+      transactions: txs.filter((t) => t.portfolio_id === p.id).map((t) => {
+        const { id: _, ...tx } = txJson(t)
+        return tx
+      }),
+      snapshots: snaps.filter((s) => s.portfolio_id === p.id).map((s) => ({ ...summary(s), report: { ...s.context, ...s.report } })),
+    })),
+  })
+})
+
+// Deletes the account and, by cascade, its sessions, portfolios, transactions and snapshots.
+// Asks for the password again so an unattended signed-in browser can't do it.
+const deleteLimit = rateLimit(10, 15 * 60_000, (_req, res) => String((res.locals.user as SessionUser).id))
+authRouter.delete('/me', requireAuth, deleteLimit, async (req, res) => {
+  const c = new Checker()
+  const password = c.string(req.body, 'password', { max: 200, trim: false })
+  c.done()
+  const user = res.locals.user as SessionUser
+  const { rows } = await pool.query('SELECT password_hash FROM users WHERE id = $1', [user.id])
+  if (!(await verifyPassword(password, rows[0].password_hash))) throw new HttpError(400, 'Invalid request', { password: 'Incorrect password' })
+  await pool.query('DELETE FROM users WHERE id = $1', [user.id])
+  log('info', 'account deleted', { requestId: res.locals.requestId, userId: user.id })
+  res.clearCookie(COOKIE, COOKIE_OPTS)
+  res.status(204).end()
 })

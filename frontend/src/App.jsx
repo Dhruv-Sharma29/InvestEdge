@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AuthPage, PortfoliosPage, TransactionsView, SnapshotsView } from './account.jsx'
+import { AccountCard, AuthPage, PortfoliosPage, TransactionsView, SnapshotsView } from './account.jsx'
 import { Legend, LineChart, PairedBars, SegmentedBar, SLOTS, Sparkline } from './charts.jsx'
 import * as f from './format.js'
 import { Ask } from './ask.jsx'
@@ -478,11 +478,14 @@ export default function App() {
     if (user && (route.page === 'login' || route.page === 'register')) location.hash = '#/portfolios'
   }, [user, needsAuth, route.page])
 
-  const signOut = async () => {
-    await api('POST', '/api/v1/auth/logout').catch(() => {})
+  const signedOut = () => {
     location.hash = '#/overview'
     setUser(null)
     setPortfolios([])
+  }
+  const signOut = async () => {
+    await api('POST', '/api/v1/auth/logout').catch(() => {})
+    signedOut()
   }
   const prefix = route.pid ? `#/p/${route.pid}/` : '#/'
 
@@ -546,7 +549,12 @@ export default function App() {
         {(route.page === 'login' || route.page === 'register') && (
           <AuthPage mode={route.page} onAuthed={(u) => { setUser(u); location.hash = '#/portfolios' }} />
         )}
-        {route.page === 'portfolios' && user && <PortfoliosPage portfolios={portfolios} reload={loadPortfolios} />}
+        {route.page === 'portfolios' && user && (
+          <>
+            <PortfoliosPage portfolios={portfolios} reload={loadPortfolios} />
+            <AccountCard onDeleted={signedOut} />
+          </>
+        )}
 
         {isDash && url && !p && poll.error && (
           poll.status === 404

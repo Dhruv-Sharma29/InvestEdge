@@ -17,16 +17,23 @@ import { portfoliosRouter } from './modules/portfolios.ts'
 const DIST = path.join(import.meta.dirname, '../../frontend/dist')
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
+// Since the process started; /health reports them for a quick look without a log search.
+const counts = { requests: 0, serverErrors: 0 }
+
 function requestLog(req: Request, res: Response, next: NextFunction) {
   const start = performance.now()
   res.locals.requestId = randomUUID()
   res.setHeader('X-Request-Id', res.locals.requestId)
   const reqPath = req.path // captured now: mounted routers rewrite req.path
   if (reqPath.startsWith('/api')) {
-    res.on('finish', () => log('info', 'request', {
-      requestId: res.locals.requestId, method: req.method, path: reqPath, status: res.statusCode,
-      ms: Math.round(performance.now() - start), userId: res.locals.user?.id,
-    }))
+    res.on('finish', () => {
+      counts.requests++
+      if (res.statusCode >= 500) counts.serverErrors++
+      log('info', 'request', {
+        requestId: res.locals.requestId, method: req.method, path: reqPath, status: res.statusCode,
+        ms: Math.round(performance.now() - start), userId: res.locals.user?.id,
+      })
+    })
   }
   next()
 }
@@ -63,7 +70,13 @@ export function createApp() {
     try { await dbReady(); await pool.query('SELECT 1') } catch { database = 'unavailable' }
     const market = { provider: provider().name, creditsLeftThisMinute: creditsLeft(), ...marketStatus }
     const ask = { provider: askEnabled() ? 'gemini' : 'off', model: askModel() }
-    res.json({ ok: true, engine: existsSync(ENGINE), database, market, ask })
+    const engine = existsSync(ENGINE)
+    const ok = engine && database === 'ok'
+    // 503 when the app can't serve analytics, so an uptime monitor pointed here alerts.
+    res.status(ok ? 200 : 503).json({
+      ok, engine, database, market, ask,
+      uptimeSeconds: Math.round(process.uptime()), memoryMb: Math.round(process.memoryUsage.rss() / 2 ** 20), ...counts,
+    })
   })
   v1.use('/auth', authRouter)
   v1.use('/portfolios', portfoliosRouter)

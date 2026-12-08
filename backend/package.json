@@ -11,6 +11,7 @@
     "start": "node --env-file-if-exists=.env src/server.ts",
     "typecheck": "tsc",
     "test": "node --test --test-concurrency=1 \"tests/**/*.test.ts\"",
+    "test:e2e": "node --test --test-concurrency=1 \"e2e/*.test.ts\"",
     "eval:ask": "node --env-file-if-exists=.env scripts/ask-eval.ts"
   },
   "dependencies": {
@@ -21,6 +22,7 @@
     "@types/express": "^5.0.6",
     "@types/node": "^24.19.4",
     "@types/pg": "^8.23.1",
+    "playwright-core": "^1.65.2",
     "typescript": "^7.0.2"
   }
 }

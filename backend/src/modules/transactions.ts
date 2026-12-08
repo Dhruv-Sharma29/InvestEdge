@@ -10,7 +10,7 @@ import { askQuestion, ASK_LAB, readQuestion } from '../ask.ts'
 import { parseCsv, toCsv } from '../csv.ts'
 import { getNews, lookupInstruments } from '../market.ts'
 import { pool } from '../db.ts'
-import { HttpError, idParam, notFound } from '../http.ts'
+import { HttpError, idParam, notFound, rateLimit } from '../http.ts'
 import type { SessionUser } from './auth.ts'
 
 export const TYPES = ['BUY', 'SELL', 'DEPOSIT', 'WITHDRAWAL', 'DIVIDEND', 'FEE'] as const
@@ -23,8 +23,8 @@ export interface Tx {
 const SYMBOL = /^[A-Z][A-Z0-9.-]{0,11}$/
 const MAX_IMPORT_ROWS = 5000
 // Engine order: by date, buys before sells on the same day (so a same-day round trip works), then entry order.
-const ENGINE_ORDER = `trade_date, (type = 'SELL'), id`
-const COLS = `id, type, to_char(trade_date, 'YYYY-MM-DD') AS date, symbol, quantity::text, price::text,
+export const ENGINE_ORDER = `trade_date, (type = 'SELL'), id`
+export const TX_COLS = `id, type, to_char(trade_date, 'YYYY-MM-DD') AS date, symbol, quantity::text, price::text,
   amount::text, fee::text, note`
 
 /** "040.5000" -> "40.5". Exact: works on the digits, never through a float. */
@@ -87,7 +87,7 @@ export function validateTx(raw: Record<string, unknown>): { tx?: Tx; errors?: Re
   return { tx: { type: type!, date: date!, symbol, quantity, price, amount, fee, note } }
 }
 
-const toJson = (r: Record<string, string | null>) => ({
+export const txJson = (r: Record<string, string | null>) => ({
   id: Number(r.id), type: r.type, date: r.date, symbol: r.symbol,
   quantity: canonDecimal(r.quantity), price: canonDecimal(r.price), amount: canonDecimal(r.amount),
   fee: canonDecimal(r.fee), note: r.note,
@@ -138,7 +138,7 @@ async function mutate<T>(req: Request, res: Response, change: (c: PoolClient, po
 
 const insert = (c: PoolClient, pid: number, t: Tx) => c.query(
   `INSERT INTO transactions (portfolio_id, type, trade_date, symbol, quantity, price, amount, fee, note)
-   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${COLS}`,
+   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${TX_COLS}`,
   [pid, t.type, t.date, t.symbol, t.quantity, t.price, t.amount, t.fee, t.note])
 
 const UNKNOWN_TICKER = 'Unknown ticker: pick one from the search suggestions'
@@ -155,6 +155,8 @@ async function bodyTx(body: unknown): Promise<Tx> {
 // Mounted under /portfolios/:id (mergeParams), after requireAuth and `owned`.
 export const transactionsRouter = Router({ mergeParams: true })
 export const pidOf = (res: Response) => res.locals.portfolioId as number
+// Costly routes are limited per account, whichever portfolio they run on.
+const perUser = (_req: Request, res: Response) => String((res.locals.user as SessionUser).id)
 
 /** Middleware: 404 unless the signed-in user owns portfolio :id. mutate() checks again with the row locked. */
 export const owned = async (req: Request, res: Response, next: () => void) => {
@@ -166,16 +168,16 @@ export const owned = async (req: Request, res: Response, next: () => void) => {
 transactionsRouter.get('/transactions', async (_req, res) => {
   const pid = pidOf(res)
   const { rows } = await pool.query(
-    `SELECT ${COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY trade_date DESC, (type = 'SELL') DESC, id DESC`, [pid])
+    `SELECT ${TX_COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY trade_date DESC, (type = 'SELL') DESC, id DESC`, [pid])
   const meta = await lookupInstruments(rows.flatMap((r) => (r.symbol ? [r.symbol] : [])))
   const currencies = Object.fromEntries([...meta].map(([s, m]) => [s, m?.currency ?? 'USD']))
-  res.json({ transactions: rows.map(toJson), currencies })
+  res.json({ transactions: rows.map(txJson), currencies })
 })
 
 transactionsRouter.post('/transactions', async (req, res) => {
   const tx = await bodyTx(req.body)
   const row = await mutate(req, res, async (c, pid) => (await insert(c, pid, tx)).rows[0])
-  res.status(201).json({ transaction: toJson(row) })
+  res.status(201).json({ transaction: txJson(row) })
 })
 
 // Full replacement: the client sends the whole transaction, as when creating it.
@@ -185,12 +187,12 @@ transactionsRouter.put('/transactions/:txId', async (req, res) => {
   const row = await mutate(req, res, async (c, pid) => {
     const { rows } = await c.query(
       `UPDATE transactions SET type = $3, trade_date = $4, symbol = $5, quantity = $6, price = $7, amount = $8,
-         fee = $9, note = $10 WHERE id = $1 AND portfolio_id = $2 RETURNING ${COLS}`,
+         fee = $9, note = $10 WHERE id = $1 AND portfolio_id = $2 RETURNING ${TX_COLS}`,
       [txId, pid, tx.type, tx.date, tx.symbol, tx.quantity, tx.price, tx.amount, tx.fee, tx.note])
     if (!rows.length) throw notFound()
     return rows[0]
   })
-  res.json({ transaction: toJson(row) })
+  res.json({ transaction: txJson(row) })
 })
 
 transactionsRouter.delete('/transactions/:txId', async (req, res) => {
@@ -222,7 +224,7 @@ async function classify(csv: unknown, db: Pick<PoolClient, 'query'>, pid: number
   }
   if (data.length > MAX_IMPORT_ROWS) throw new HttpError(400, `Import at most ${MAX_IMPORT_ROWS} rows at a time`)
 
-  const existing = await db.query(`SELECT ${COLS} FROM transactions WHERE portfolio_id = $1`, [pid])
+  const existing = await db.query(`SELECT ${TX_COLS} FROM transactions WHERE portfolio_id = $1`, [pid])
   const seen = new Set(existing.rows.map((r) => dupKey(r as unknown as Tx)))
   const checked = data.map((cells) => (cells.length > cols.length ? null : validateTx(Object.fromEntries(cols.map((c, k) => [c, cells[k]])))))
   // ponytail: looks up new tickers one at a time (cached afterwards); fine for the few dozen in a real import.
@@ -247,7 +249,7 @@ async function classify(csv: unknown, db: Pick<PoolClient, 'query'>, pid: number
 // POST { csv, commit?: true }. Without commit it only previews. Commit is all-or-nothing, refused
 // while any row has errors, and checks duplicates inside the locked transaction, so two commits of
 // the same file at once can't both insert it.
-transactionsRouter.post('/transactions/import', async (req, res) => {
+transactionsRouter.post('/transactions/import', rateLimit(30, 60_000, perUser), async (req, res) => {
   if (req.body?.commit !== true) return void res.json(await classify(req.body?.csv, pool, pidOf(res)))
   const result = await mutate(req, res, async (c, p) => {
     const { rows, summary } = await classify(req.body.csv, c, p)
@@ -260,18 +262,18 @@ transactionsRouter.post('/transactions/import', async (req, res) => {
 
 transactionsRouter.get('/transactions/export', async (_req, res) => {
   const pid = pidOf(res)
-  const { rows } = await pool.query(`SELECT ${COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY ${ENGINE_ORDER}`, [pid])
+  const { rows } = await pool.query(`SELECT ${TX_COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY ${ENGINE_ORDER}`, [pid])
   const body = toCsv([
     [...CSV_COLUMNS],
-    ...rows.map(toJson).map((t) => [t.date, t.type, t.symbol, t.quantity, t.price, t.fee, t.amount, t.note]),
+    ...rows.map(txJson).map((t) => [t.date, t.type, t.symbol, t.quantity, t.price, t.fee, t.amount, t.note]),
   ])
   res.type('text/csv').attachment(`portfolio-${pid}-transactions.csv`).send(body)
 })
 
 /** Runs the engine on a portfolio's whole ledger; null when it has no transactions. */
 export async function analyzePortfolio(pid: number, lab?: Lab) {
-  const { rows } = await pool.query(`SELECT ${COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY ${ENGINE_ORDER}`, [pid])
-  const txs = rows.map(toJson)
+  const { rows } = await pool.query(`SELECT ${TX_COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY ${ENGINE_ORDER}`, [pid])
+  const txs = rows.map(txJson)
   if (!txs.length) return null
   const { rows: [p] } = await pool.query('SELECT base_currency FROM portfolios WHERE id = $1', [pid])
   return analyze({
@@ -290,7 +292,7 @@ transactionsRouter.get('/analytics', async (_req, res) => {
 })
 
 // Portfolio lab: frontier, Monte Carlo and stress tests on the current holdings.
-transactionsRouter.post('/lab', async (req, res) => {
+transactionsRouter.post('/lab', rateLimit(30, 60_000, perUser), async (req, res) => {
   const lab = labParams(req.body)
   const run = await analyzePortfolio(pidOf(res), lab)
   if (!run) throw new HttpError(400, 'Add transactions before using the lab')
@@ -298,7 +300,7 @@ transactionsRouter.post('/lab', async (req, res) => {
 })
 
 // Ask InvestEdge: a question about this portfolio, answered from its engine numbers only.
-transactionsRouter.post('/ask', async (req, res) => {
+transactionsRouter.post('/ask', rateLimit(50, 86_400_000, perUser), async (req, res) => {
   const question = readQuestion(req.body)
   const run = await analyzePortfolio(pidOf(res), ASK_LAB)
   if (!run) throw new HttpError(400, 'Add transactions before asking a question')
