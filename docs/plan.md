@@ -54,7 +54,7 @@ Legend: ✅ done · 🔶 partial · ⬜ not started
 - ✅ Sign-in, portfolio list and transaction ledger in the UI; analytics for each portfolio
 - ✅ Transactions with exact `NUMERIC` money, per-type validation, and an oversell check over the whole history
 - ✅ CSV import: preview, per-line errors, duplicate detection, all-or-nothing commit
-- ✅ Cash ledger with auto-funding, dividends and fees; money-weighted return (validated against the Python reference, 20/20 metrics)
+- ✅ Cash ledger with auto-funding, dividends and fees; money-weighted return (validated against the Python reference, 21/21 metrics)
 - ✅ CSV export, with spreadsheet formula injection defused
 
 ### Phase 3: Market data (weeks 6–7) 🔶

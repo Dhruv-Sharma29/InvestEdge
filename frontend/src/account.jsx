@@ -290,9 +290,9 @@ export function TransactionsView({ pid, onChanged }) {
       >
         {msg?.error && <div className="banner" role="alert">{msg.error}</div>}
         {msg?.ok && <p className="ok-msg" role="status">{msg.ok}</p>}
-        {mode === 'add' && <TxForm initial={blank} onCancel={() => setMode(null)}
+        {mode === 'add' && <TxForm key="add" initial={blank} onCancel={() => setMode(null)}
           onSave={async (body) => { await api('POST', base, body); await changed('Transaction added.') }} />}
-        {mode?.edit && <TxForm initial={{ ...blank, ...Object.fromEntries(Object.entries(mode.edit).map(([k, v]) => [k, v ?? ''])) }}
+        {mode?.edit && <TxForm key={`edit-${mode.edit.id}`} initial={{ ...blank, ...Object.fromEntries(Object.entries(mode.edit).map(([k, v]) => [k, v ?? ''])) }}
           onCancel={() => setMode(null)}
           onSave={async (body) => { await api('PUT', `${base}/${mode.edit.id}`, body); await changed('Transaction updated.') }} />}
         {mode === 'import' && <ImportPanel pid={pid} onCancel={() => setMode(null)}

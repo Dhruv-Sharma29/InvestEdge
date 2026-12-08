@@ -2,6 +2,7 @@
 #include "engine.hpp"
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -114,6 +115,12 @@ static const char* BOOK = "#securities\nsymbol,name,sector\nAAA,Alpha,Tech\n"
                           "#trades\ndate,symbol,side,qty,price\n2025-01-01,AAA,BUY,10,50\n"
                           "#prices\ndate,symbol,close\n2025-01-01,AAA,50\n2025-01-02,AAA,50\n2025-01-03,AAA,50\n";
 static bool has(const std::string& out, const std::string& kv) { return out.find(kv) != std::string::npos; }
+// First numeric value after "key": in the JSON.
+static double num(const std::string& out, const std::string& key) {
+    size_t at = out.find("\"" + key + "\":");
+    assert(at != std::string::npos);
+    return std::strtod(out.c_str() + at + key.size() + 3, nullptr);
+}
 
 // Flat prices: a dividend is a +1% day, a fee a -1% day, a deposit is not a return at all.
 static void cashEventsAndReturns() {
@@ -122,12 +129,41 @@ static void cashEventsAndReturns() {
     assert(has(div, "\"cash\":5,") && has(div, "\"dividends\":5,"));
 
     std::string fee = run(std::string(BOOK) + "#cash\ndate,type,symbol,amount\n2025-01-02,FEE,,5\n");
-    assert(has(fee, "\"totalReturn\":-0.01,"));
+    // The fee is auto-funded, so day 2 measures 500 against a 505 base.
+    assert(std::fabs(num(fee, "totalReturn") - (500.0 / 505 - 1)) < 1e-9);
     assert(has(fee, "\"autoFunded\":505,")); // 500 for the buy, 5 for the fee: no cash was recorded
 
     std::string dep = run(std::string(BOOK) + "#cash\ndate,type,symbol,amount\n2025-01-01,DEPOSIT,,1000\n2025-01-02,DEPOSIT,,500\n");
     assert(has(dep, "\"totalReturn\":0,"));
     assert(has(dep, "\"cash\":1000,") && has(dep, "\"netContributions\":1500,") && has(dep, "\"autoFunded\":0,"));
+}
+
+// A deposit is measured on the day's new base, not the old one: $100 then a $10,000 buy
+// closing 2% lower is a -1.98% day, not -200%.
+static void bigDepositIsNotAGain() {
+    std::string out = run("#securities\nh\nAAA,A,T\n#trades\nh\n2025-01-02,AAA,BUY,100,100\n"
+        "#prices\nh\n2025-01-01,AAA,100\n2025-01-02,AAA,98\n2025-01-03,AAA,98\n"
+        "#cash\nh\n2025-01-01,DEPOSIT,,100\n2025-01-02,DEPOSIT,,10000\n");
+    assert(std::fabs(num(out, "totalReturn") - (9900.0 / 10100 - 1)) < 1e-9);
+}
+
+// Withdrawals come out of cash and are never auto-funded.
+static void withdrawalsUseCash() {
+    std::string ok = run(std::string(BOOK) + "#cash\nh\n2025-01-01,DEPOSIT,,1500\n2025-01-02,WITHDRAWAL,,800\n");
+    assert(has(ok, "\"cash\":200,") && has(ok, "\"netContributions\":700,") && has(ok, "\"autoFunded\":0,"));
+    assert(num(ok, "totalReturn") == 0);
+
+    bool threw = false;
+    try { run(std::string(BOOK) + "#cash\nh\n2025-01-01,DEPOSIT,,500\n2025-01-02,WITHDRAWAL,,100\n"); }
+    catch (const std::runtime_error&) { threw = true; }
+    assert(threw);
+}
+
+// Shares bought on the last day did not live through yesterday's close, so they add no day change.
+static void dayChangeIgnoresTodaysBuys() {
+    std::string out = run("#securities\nh\nAAA,A,T\n#trades\nh\n2025-01-01,AAA,BUY,10,50\n2025-01-03,AAA,BUY,10,60\n"
+        "#prices\nh\n2025-01-01,AAA,50\n2025-01-02,AAA,50\n2025-01-03,AAA,60\n");
+    assert(near(num(out, "dayChange"), 100) && near(num(out, "dayChangePct"), 0.2));
 }
 
 // Sell proceeds stay in the portfolio, so selling at the close is not a loss.
@@ -148,12 +184,20 @@ static void moneyWeightedReturn() {
     // 10% a year is 21% over the two-year span.
     assert(std::fabs(moneyWeightedReturn({0, 365, 730}, {100, 100, 0}, 231) - 0.21) < 1e-12);
     assert(std::isnan(moneyWeightedReturn({0}, {100}, 100))); // no time elapsed
+    // Near-total loss sits below the old -99.99% floor.
+    assert(std::fabs(moneyWeightedReturn({0, 365}, {10000, 0}, 0.5) - (0.5 / 10000 - 1)) < 1e-9);
+    // A big deposit the day before the end that gained ~1.4% overnight: far above the old 10000% cap.
+    double g = moneyWeightedReturn({0, 364, 365}, {100, 100000, 0}, 120000);
+    assert(g > 100 && std::fabs(100 * (1 + g) + 100000 * std::pow(1 + g, 1.0 / 365) - 120000) < 1e-6);
 }
 
 int main() {
     feesAdjustBasisAndProceeds();
     cashEventsAndReturns();
     proceedsStayAsCash();
+    bigDepositIsNotAGain();
+    withdrawalsUseCash();
+    dayChangeIgnoresTodaysBuys();
     moneyWeightedReturn();
     benchmarkBetaAlpha();
     tailAndDownsideRisk();

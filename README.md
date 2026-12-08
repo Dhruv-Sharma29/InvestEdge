@@ -26,7 +26,7 @@ key to use real daily closes.
 |---|---|
 | Cost basis and realized P&L | **FIFO lot matching.** Each sell consumes the oldest open lots first (`std::deque` per symbol). Overselling is rejected. |
 | Cash ledger | Sale proceeds and dividends stay in the portfolio as cash. A day that ends overdrawn (a buy with no recorded deposit) counts the shortfall as a deposit, so ledgers without cash records still work. |
-| Time-weighted return | `r = (V − deposits) / V_prev − 1` each day, with `V` including cash: deposits and withdrawals never count as gains, but fees and dividends do. |
+| Time-weighted return | Each day chains the market move on what was already held with that day's events measured on the new base, with `V` including cash: deposits and withdrawals never count as gains (a big deposit can't swamp a small base), but fees and dividends do. |
 | Money-weighted return | IRR of the actual deposits and withdrawals, by bisection. Annualized only when the history covers a year, since annualizing a short period overstates it. |
 | Volatility, Sharpe, Sortino | Sample std. dev. of daily returns × √252; Sharpe with the risk-free rate at 0 (shown in the UI); Sortino counts only losing days as risk. |
 | Max drawdown | Running peak of the compounded return index. |
@@ -75,7 +75,7 @@ Tests:
 
 ```bash
 npm test               # engine unit tests, Python cross-check, API typecheck and integration tests
-make -C engine check   # 20 metrics vs an independent Python implementation, to 1e-9
+make -C engine check   # 21 metrics vs an independent Python implementation, to 1e-9
 ```
 
 The API tests run against a real Postgres (`investedge_test`, created by the

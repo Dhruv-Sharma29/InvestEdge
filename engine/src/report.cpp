@@ -164,10 +164,14 @@ void writeReport(const Input& in, std::ostream& os) {
 
     // ---- Replay trades and cash day by day ----
     // Everything dated on or before a price date happens at that day's close. Proceeds and
-    // dividends stay in the portfolio as cash. If a day ends with negative cash (a buy with no
-    // recorded deposit), the shortfall counts as a deposit, so portfolios without cash records
-    // still work. Daily return: r(t) = (V(t) - flow(t)) / V(t-1) - 1, where V includes cash and
-    // flow is net deposits, so contributions never count as gains but fees and dividends do.
+    // dividends stay in the portfolio as cash. If a day's buys and fees leave cash negative (a buy
+    // with no recorded deposit), the shortfall counts as a deposit, so portfolios without cash
+    // records still work. Withdrawals are never auto-funded: one larger than the cash is an error.
+    //
+    // Each day's return chains two parts, so new money is never measured against the old base:
+    //   r1 = Vpre / V(t-1) - 1          market move on what was held, valued at today's close
+    //   r2 = V(t) / (Vpre + flow) - 1    today's events (fill vs close, fees, dividends) on the new base
+    // V includes cash; flow is net deposits, so contributions never count as gains.
     Ledger L;
     struct Ev { std::string date; const Trade* t; const CashEvent* c; };
     std::vector<Ev> events;
@@ -178,7 +182,7 @@ void writeReport(const Input& in, std::ostream& os) {
     struct Act { const Ev* e; double realized; };
     std::vector<Act> activity;
     std::map<std::string, double> dividendsBy;
-    double cash = 0, contributions = 0, autoFunded = 0, dividends = 0, fees = 0;
+    double cash = 0, contributions = 0, autoFunded = 0, dividends = 0, fees = 0, withdrawn = 0;
     auto apply = [&](const Ev& e, double& flow) {
         double realized = NaN;
         if (e.t) {
@@ -189,14 +193,23 @@ void writeReport(const Input& in, std::ostream& os) {
         } else {
             const CashEvent& c = *e.c;
             if (c.type == "DEPOSIT") { cash += c.amount; flow += c.amount; }
-            else if (c.type == "WITHDRAWAL") { cash -= c.amount; flow -= c.amount; }
+            else if (c.type == "WITHDRAWAL") { withdrawn += c.amount; flow -= c.amount; } // settled at end of day
             else if (c.type == "DIVIDEND") { cash += c.amount; dividends += c.amount; dividendsBy[c.symbol] += c.amount; }
             else { cash -= c.amount; fees += c.amount; }
         }
         activity.push_back({&e, e.t && e.t->buy ? NaN : realized});
     };
-    auto settle = [&](double& flow) { // end of day: fund any overdraft
-        if (cash < 0) { flow -= cash; autoFunded -= cash; cash = 0; }
+    auto settle = [&](double& flow, const std::string& date) { // end of day
+        if (cash < 0) { flow -= cash; autoFunded -= cash; cash = 0; } // buys and fees: auto-fund
+        cash -= withdrawn;
+        if (cash < -1e-6) {
+            std::ostringstream m;
+            m.precision(2);
+            m << std::fixed << "withdrawal on " << date << " exceeds the cash available (" << cash + withdrawn << ")";
+            throw std::runtime_error(m.str());
+        }
+        if (cash < 0) cash = 0; // rounding dust
+        withdrawn = 0;
         contributions += flow;
     };
     auto holdingsAt = [&](size_t i) {
@@ -210,14 +223,21 @@ void writeReport(const Input& in, std::ostream& os) {
     std::vector<size_t> retIdx;
     struct Point { std::string date; double value, cost, contributions; };
     std::vector<Point> series;
-    double prevV = 0;
+    double prevV = 0, dayChange = 0, dayChangePct = 0;
     for (size_t i = 0; i < n; ++i) {
+        double Vpre = holdingsAt(i) + cash;
         double flow = 0;
         while (ei < events.size() && events[ei].date <= D[i]) apply(events[ei++], flow);
-        settle(flow);
+        settle(flow, D[i]);
         flowByDay[i] = flow;
         double V = holdingsAt(i) + cash;
-        if (i > 0 && prevV > 1e-6) { portRet.push_back((V - flow) / prevV - 1); retIdx.push_back(i); }
+        if (i > 0 && prevV > 1e-6) {
+            double r1 = Vpre / prevV - 1, base2 = Vpre + flow;
+            double r2 = base2 > 1e-6 ? V / base2 - 1 : 0;
+            portRet.push_back((1 + r1) * (1 + r2) - 1);
+            retIdx.push_back(i);
+            if (i == last) { dayChange = V - flow - prevV; dayChangePct = portRet.back(); }
+        }
         prevV = V;
         double cost = 0;
         for (auto& [sym, lots] : L.lots()) cost += L.cost(sym);
@@ -226,21 +246,20 @@ void writeReport(const Input& in, std::ostream& os) {
     { // dated after the last close: changes the totals, not the return history
         double flow = 0;
         while (ei < events.size()) apply(events[ei++], flow);
-        settle(flow);
+        settle(flow, events.empty() ? D[last] : events.back().date);
         flowByDay[last] += flow;
     }
 
     // ---- Holdings ----
     struct H { std::string sym; double qty, cost, price, prev, value; };
     std::vector<H> hs;
-    double holdingsValue = 0, totalCost = 0, dayChange = 0, realizedTotal = 0;
+    double holdingsValue = 0, totalCost = 0, realizedTotal = 0;
     for (auto& [sym, lots] : L.lots()) {
         double q = L.qty(sym);
         if (q <= 1e-9) continue;
         H h{sym, q, L.cost(sym), px(sym, last), px(sym, last - 1), q * px(sym, last)};
         holdingsValue += h.value;
         totalCost += h.cost;
-        dayChange += q * (h.price - h.prev);
         hs.push_back(h);
     }
     std::sort(hs.begin(), hs.end(), [](const H& a, const H& b) { return a.value > b.value; });
@@ -295,7 +314,7 @@ void writeReport(const Input& in, std::ostream& os) {
         .kv("netContributions", contributions).kv("autoFunded", autoFunded)
         .kv("mwr", mwr).key("mwrAnnualized").raw(mwrAnnualized ? "true" : "false")
         .kv("dayChange", dayChange)
-        .kv("dayChangePct", total - dayChange > 0 ? dayChange / (total - dayChange) : 0)
+        .kv("dayChangePct", dayChangePct)
         .kv("positions", static_cast<double>(hs.size()))
         .end('}');
 

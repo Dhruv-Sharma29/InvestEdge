@@ -98,15 +98,19 @@ All types take `date` (`YYYY-MM-DD`, not in the future) and an optional `note`
 (up to 500 characters). Quantities and prices allow 8 decimals; amounts and
 fees allow 4. Every create, edit, delete or import re-checks the whole
 history, and fails with 422 if any sell would exceed the shares held then
-(within a day, buys count before sells).
+(within a day, buys count before sells). Someone else's portfolio is a 404
+before the body is looked at.
 
 **CSV import.** Header names are matched case-insensitively against
 `date,type,symbol,quantity,price,fee,amount,note`; only `date` and `type` are
-required. Each row gets a status: `ok`, `duplicate` (same type, date, symbol
+required. An unclosed quote, a repeated or unknown column is a 400; a row with
+more cells than the header is a row error. Each row gets a status: `ok`, `duplicate` (same type, date, symbol
 and numbers as an existing transaction or an earlier row; skipped) or `error`
-(with field messages and its line number). A commit is refused with 400 while
-any row has errors, and runs in one database transaction, so an import is
-saved whole or not at all. At most 5000 rows, 1 MB per request.
+(with field messages and its line number). Only `commit: true` saves; any other
+value previews. A commit is refused with 400 while any row has errors, and
+runs in one database transaction that re-checks duplicates with the portfolio
+locked, so an import is saved whole or not at all, and the same file sent twice
+at once is saved once. At most 5000 rows, 1 MB per request.
 
 **CSV export.** The same columns. Cells that a spreadsheet would run as a
 formula (starting with `=`, `+`, `-` or `@`) are prefixed with `'`.

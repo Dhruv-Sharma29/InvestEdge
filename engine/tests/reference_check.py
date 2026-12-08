@@ -57,7 +57,7 @@ def main(inp, out):
 
     # Replay. Value includes cash; a day ending overdrawn is topped up by an implied deposit.
     qty, lots = defaultdict(float), defaultdict(deque)
-    state = {"cash": 0.0, "realized": 0.0, "dividends": 0.0, "fees": 0.0, "auto": 0.0}
+    state = {"cash": 0.0, "realized": 0.0, "dividends": 0.0, "fees": 0.0, "auto": 0.0, "out": 0.0}
 
     def apply(event):
         """Returns the external flow (deposits minus withdrawals) of one event."""
@@ -86,8 +86,8 @@ def main(inp, out):
         if what == "DEPOSIT":
             state["cash"] += amount
             return amount
-        if what == "WITHDRAWAL":
-            state["cash"] -= amount
+        if what == "WITHDRAWAL":  # taken from cash after the day's overdraft is funded
+            state["out"] += amount
             return -amount
         if what == "DIVIDEND":
             state["cash"] += amount
@@ -98,24 +98,32 @@ def main(inp, out):
         return 0.0
 
     def overdraft():
-        if state["cash"] < 0:
-            short = -state["cash"]
-            state["cash"], state["auto"] = 0.0, state["auto"] + short
-            return short
-        return 0.0
+        short = max(0.0, -state["cash"])
+        state["cash"], state["auto"] = state["cash"] + short, state["auto"] + short
+        state["cash"] -= state["out"]
+        assert state["cash"] > -1e-6, "withdrawal exceeds cash"
+        state["cash"], state["out"] = max(state["cash"], 0.0), 0.0
+        return short
 
-    rets, ret_idx, flows, ei, prev = [], [], [0.0] * len(dates), 0, 0.0
+    def holdings(i):
+        return sum(q * closes[k][i] for k, q in qty.items())
+
+    # Daily return chains the market move on yesterday's holdings with today's events on the new base.
+    rets, ret_idx, flows, ei, prev, day_change = [], [], [0.0] * len(dates), 0, 0.0, 0.0
     for i, d in enumerate(dates):
+        pre = holdings(i) + state["cash"]
         f = 0.0
         while ei < len(events) and events[ei][1][0] <= d:
             f += apply(events[ei])
             ei += 1
         f += overdraft()
         flows[i] = f
-        v = sum(q * closes[k][i] for k, q in qty.items()) + state["cash"]
+        v = holdings(i) + state["cash"]
         if i and prev > 1e-6:
-            rets.append((v - f) / prev - 1)
+            r2 = v / (pre + f) - 1 if pre + f > 1e-6 else 0.0
+            rets.append((pre / prev) * (1 + r2) - 1)
             ret_idx.append(i)
+            day_change = v - f - prev
         prev = v
     tail = sum(apply(e) for e in events[ei:])
     flows[-1] += tail + overdraft()
@@ -168,6 +176,7 @@ def main(inp, out):
         "totals.fees": state["fees"],
         "totals.autoFunded": state["auto"],
         "totals.netContributions": sum(flows),
+        "totals.dayChange": day_change,
         "totals.mwr": mwr,
         "risk.annVol": sd * math.sqrt(252),
         "risk.sharpe": st.mean(rets) / sd * math.sqrt(252),

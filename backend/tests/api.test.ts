@@ -69,6 +69,16 @@ describe('auth', () => {
     const r = await call('POST', '/api/v1/auth/login', { body: { email: 'target@example.com', password: PASSWORD } })
     assert.equal(r.status, 429)
   })
+
+  test('behind the proxy, the throttle keys on the client address, not the proxy', async () => {
+    await register('proxied@example.com')
+    const login = (ip: string, password: string) => call('POST', '/api/v1/auth/login', {
+      body: { email: 'proxied@example.com', password }, headers: { 'x-forwarded-for': ip },
+    })
+    for (let i = 0; i < 10; i++) assert.equal((await login('203.0.113.1', `guess ${i}`)).status, 401)
+    assert.equal((await login('203.0.113.1', PASSWORD)).status, 429)
+    assert.equal((await login('203.0.113.2', PASSWORD)).status, 200, 'another client is not locked out')
+  })
 })
 
 describe('portfolios', () => {

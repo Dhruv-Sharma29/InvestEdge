@@ -45,7 +45,7 @@ Validation (all errors are fatal):
 | Leading gap | Use the symbol's first known close (wrong for a mid-window IPO). |
 | Event timing | Trades and cash events dated on or before a price date apply at that day's close, trades and cash in input order (the API sends buys before sells within a day). Events after the last price date change the totals but not the return history. |
 | Cost basis | FIFO lots per symbol. A buy's fee is part of its lot cost; a sell's fee comes out of its proceeds. |
-| Cash | Sell proceeds and dividends add to cash; buys and fees take from it. If cash is negative at the end of a day, the shortfall is booked as a deposit (`autoFunded`) and cash is set to 0. |
+| Cash | Sell proceeds and dividends add to cash; buys and fees take from it. If buys and fees leave cash negative at the end of a day, the shortfall is booked as a deposit (`autoFunded`) and cash is set to 0. Withdrawals come out after that and are never auto-funded: one larger than the cash is an error (`withdrawal on DATE exceeds the cash available (X)`). |
 
 ## Methodology
 
@@ -53,8 +53,8 @@ Validation (all errors are fatal):
 
 | Output | Definition |
 |---|---|
-| Daily return | `(V(t) − F(t)) / V(t−1) − 1`, where `V` is holdings at the close plus cash and `F` is that day's net deposits (including auto-funding). Skipped while `V(t−1)` is 0. Deposits never count as returns; fees, dividends and the gap between a fill and the close do. |
-| `mwr` | Money-weighted return: the rate `g` over the whole span at which `Σ F(t)·(1+g)^((T−t)/span) = V(T)`, by bisection. If the span is at least 365 days it is annualized, `(1+g)^(365/span) − 1`, and `mwrAnnualized` is true; shorter spans report `g` itself. `null` when no rate balances. |
+| Daily return | `(1 + r1)(1 + r2) − 1`, with `r1 = Vpre / V(t−1) − 1` (yesterday's holdings and cash at today's close) and `r2 = V(t) / (Vpre + F(t)) − 1` (today's events on the new base). `V` is holdings at the close plus cash; `F` is that day's net deposits, auto-funding included. Skipped while `V(t−1)` is 0. Deposits never count as returns, and a large deposit is never measured against the small base before it; fees, dividends and the gap between a fill and the close do count. |
+| `mwr` | Money-weighted return: the rate `g` over the whole span at which `Σ F(t)·(1+g)^((T−t)/span) = V(T)`, by bisection on `(−1, 1]`, widening the top tenfold up to `1e12` until the sign changes. If the span is at least 365 days it is annualized, `(1+g)^(365/span) − 1`, and `mwrAnnualized` is true; shorter spans report `g` itself. `null` when no rate balances. |
 | `totalReturn` | `Π(1 + r) − 1` |
 | `annVol` | sample stdev (n − 1) of `r` × √252 |
 | `sharpe` | `mean(r) / stdev(r) × √252`, risk-free rate = 0 |
@@ -84,13 +84,13 @@ held), `movers`, `series[]` (`value`, `cost` of open lots, cumulative
 `totals` holds `value` (holdings + cash), `holdingsValue`, `cash`, `cost`,
 `unrealized`, `unrealizedPct`, `realized`, `dividends`, `fees`,
 `netContributions`, `autoFunded`, `mwr`, `mwrAnnualized`, `dayChange`,
-`dayChangePct` and `positions`. Numbers are printed with 10 significant digits; non-finite
+`dayChangePct` and `positions`. `dayChange` is `V(T) − F(T) − V(T−1)` and `dayChangePct` the last daily return, so shares bought today add nothing. Numbers are printed with 10 significant digits; non-finite
 values are printed as `null`.
 
 ## Verification
 
 - `make -C engine test`: unit tests with hand-derived expected values.
-- `make -C engine check`: compares 20 outputs, including the cash ledger and
+- `make -C engine check`: compares 21 outputs, including the cash ledger and
   MWR, against an independent Python implementation (`tests/reference_check.py`)
   on a frozen fixture with fees, deposits, a withdrawal and dividends, to a
   relative tolerance of 1e-9.

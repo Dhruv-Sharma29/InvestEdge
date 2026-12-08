@@ -440,6 +440,11 @@ export default function App() {
     api('GET', '/api/v1/auth/me').then((r) => setUser(r.user), () => setUser(null))
   }, [])
   useEffect(() => { if (user) loadPortfolios().catch(() => {}) }, [user, loadPortfolios])
+  useEffect(() => {
+    const out = () => { setUser(null); setPortfolios([]) }
+    addEventListener('ie:signed-out', out)
+    return () => removeEventListener('ie:signed-out', out)
+  }, [])
 
   const isDash = route.page === 'dash'
   const url = !isDash || route.view === 'news' || route.view === 'transactions' ? null

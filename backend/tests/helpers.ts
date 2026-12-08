@@ -6,6 +6,7 @@ import { after } from 'node:test'
 
 process.env.DATABASE_URL ??= 'postgres://investedge:investedge_dev@127.0.0.1:5432/investedge_test'
 process.env.LOG_LEVEL = 'silent'
+process.env.TRUST_PROXY = '1' // as in production, behind Caddy
 delete process.env.TWELVEDATA_API_KEY
 delete process.env.NEWSAPI_KEY
 

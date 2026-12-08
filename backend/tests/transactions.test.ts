@@ -93,6 +93,9 @@ describe('transactions', () => {
     assert.equal((await call('DELETE', `${tx(bobs)}/${id}`, { cookie: bob })).status, 404)
     assert.equal((await call('GET', `/api/v1/portfolios/${pid}/analytics`, { cookie: bob })).status, 404)
     assert.equal((await call('GET', `${tx()}/export`, { cookie: bob })).status, 404)
+    // A bad body on someone else's portfolio is still a 404, never a 400 that confirms it exists.
+    assert.equal((await add({ type: 'SWAP' }, pid, bob)).status, 404)
+    assert.equal((await call('POST', `${tx()}/import`, { cookie: bob, body: { csv: '' } })).status, 404)
   })
 
   test('deleting a portfolio deletes its transactions', async () => {
@@ -150,6 +153,43 @@ describe('CSV import and export', () => {
     const r = await call('POST', `${tx()}/import`, { cookie: alice, body: { csv: 'when,what\n2026-01-01,BUY' } })
     assert.equal(r.status, 400)
     assert.match(r.json.error.details.csv, /Missing column date, type/)
+  })
+
+  test('malformed CSV is rejected: open quote, repeated column, extra cells', async () => {
+    const imp = (csv: string) => call('POST', `${tx()}/import`, { cookie: alice, body: { csv } })
+    const open = await imp('date,type,amount,note\n2026-01-02,DEPOSIT,10,"never closed\n')
+    assert.equal(open.status, 400)
+    assert.match(open.json.error.details.csv, /never closed/)
+    const twice = await imp('date,type,amount,amount\n2026-01-02,DEPOSIT,10,20\n')
+    assert.equal(twice.status, 400)
+    assert.match(twice.json.error.details.csv, /Repeated column amount/)
+    const extra = await imp('date,type,amount\n2026-01-02,DEPOSIT,10,oops\n')
+    assert.equal(extra.status, 200)
+    assert.deepEqual(extra.json.rows[0].errors, { row: 'Has 4 cells but the header has 3' })
+  })
+
+  test('two commits of the same file at once import it only once', async () => {
+    const p = await newPortfolio(alice, 'Race')
+    const csv = 'date,type,amount\n2026-01-02,DEPOSIT,10\n2026-01-03,DEPOSIT,20\n2026-01-04,DEPOSIT,30\n'
+    const both = await Promise.all([1, 2].map(() => call('POST', `${tx(p)}/import`, { cookie: alice, body: { csv, commit: true } })))
+    assert.deepEqual(both.map((r) => r.status), [201, 201])
+    assert.equal(both[0].json.inserted + both[1].json.inserted, 3)
+    assert.equal((await call('GET', tx(p), { cookie: alice })).json.transactions.length, 3)
+  })
+
+  test('commit must be exactly true; anything else previews', async () => {
+    const p = await newPortfolio(alice, 'Truthy')
+    const r = await call('POST', `${tx(p)}/import`, { cookie: alice, body: { csv: 'date,type,amount\n2026-01-02,DEPOSIT,10\n', commit: 'false' } })
+    assert.equal(r.status, 200)
+    assert.equal((await call('GET', tx(p), { cookie: alice })).json.transactions.length, 0)
+  })
+
+  test('the first sell that oversells is the one reported', async () => {
+    const p = await newPortfolio(alice, 'Tie')
+    const csv = 'date,type,symbol,quantity,price\n2026-01-05,BUY,JPM,5,200\n2026-01-06,SELL,JPM,6,210\n2026-01-06,SELL,JPM,1,210\n'
+    const r = await call('POST', `${tx(p)}/import`, { cookie: alice, body: { csv, commit: true } })
+    assert.equal(r.status, 422)
+    assert.match(r.json.error.message, /Selling 6 JPM on 2026-01-06 exceeds the 5 held then/)
   })
 
   test('export is a CSV attachment that imports back unchanged, with formulas defused', async () => {

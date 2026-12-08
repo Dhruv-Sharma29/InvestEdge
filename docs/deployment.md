@@ -126,7 +126,7 @@ crontab -e
 
 ```
 # Nightly database backup at 03:15 UTC, kept for 14 days
-15 3 * * * $HOME/InvestEdge/deploy/backup.sh >> $HOME/InvestEdge/backups/backup.log 2>&1
+15 3 * * * $HOME/InvestEdge/deploy/backup.sh   # logs to backups/backup.log
 # Keep DuckDNS pointed at this VM (replace NAME and TOKEN; keep the token private)
 */5 * * * * curl -fsS "https://www.duckdns.org/update?domains=NAME&token=TOKEN&ip=" > /dev/null
 ```

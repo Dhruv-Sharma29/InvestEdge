@@ -105,9 +105,11 @@ long daysFromCivil(const std::string& iso) {
 }
 
 // Future-value form: every flow grown to the last day at rate g per span must equal endValue.
-// With money only flowing in, f(g) rises with g, so bisection finds the single root. Solving per
-// span rather than per year keeps short histories from overflowing.
-// ponytail: plain bisection, 200 steps; a sign change is required, so some mixed-flow cases report NaN.
+// With money only flowing in, f(g) rises with g, so there is one root. The bracket starts at
+// (-1, 1] and the top is widened tenfold until the sign changes, so a big late deposit that
+// gained a lot still solves. Solving per span rather than per year keeps short histories from
+// overflowing. ponytail: with withdrawals there can be two roots; this returns the one in the
+// first bracket found, and NaN if no sign change exists up to 1e12.
 double moneyWeightedReturn(const std::vector<long>& days, const std::vector<double>& flows, double endValue) {
     if (days.empty()) return std::nan("");
     long T = days.back();
@@ -118,9 +120,12 @@ double moneyWeightedReturn(const std::vector<long>& days, const std::vector<doub
         for (size_t i = 0; i < flows.size(); ++i) s += flows[i] * std::pow(1 + g, (T - days[i]) / span);
         return s;
     };
-    double lo = -0.9999, hi = 100, flo = f(lo), fhi = f(hi);
-    if (!(flo * fhi < 0)) return std::nan("");
-    for (int k = 0; k < 200; ++k) {
+    double lo = -1 + 1e-12, hi = 1, flo = f(lo), fhi = f(hi);
+    if (flo == 0) return lo;
+    while (flo * fhi > 0 && hi < 1e12) { hi *= 10; fhi = f(hi); }
+    if (fhi == 0) return hi;
+    if (flo * fhi > 0) return std::nan("");
+    for (int k = 0; k < 300; ++k) {
         double mid = (lo + hi) / 2, fm = f(mid);
         if ((fm < 0) == (flo < 0)) { lo = mid; flo = fm; } else hi = mid;
     }

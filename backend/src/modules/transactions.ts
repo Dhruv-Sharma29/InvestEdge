@@ -113,11 +113,11 @@ async function mutate<T>(req: Request, res: Response, change: (c: PoolClient, po
     const out = await change(client, pid)
     const { rows } = await client.query(
       `SELECT symbol, date, quantity::text, (held + quantity)::text AS held FROM (
-         SELECT symbol, to_char(trade_date, 'YYYY-MM-DD') AS date, quantity, type,
+         SELECT id, symbol, to_char(trade_date, 'YYYY-MM-DD') AS date, quantity, type,
                 sum(CASE type WHEN 'BUY' THEN quantity ELSE -quantity END)
                   OVER (PARTITION BY symbol ORDER BY ${ENGINE_ORDER}) AS held
          FROM transactions WHERE portfolio_id = $1 AND type IN ('BUY', 'SELL')) t
-       WHERE held < 0 ORDER BY date LIMIT 1`, [pid])
+       WHERE held < 0 AND type = 'SELL' ORDER BY date, id LIMIT 1`, [pid])
     if (rows.length) {
       const r = rows[0]
       throw new HttpError(422, `Selling ${canonDecimal(r.quantity)} ${r.symbol} on ${r.date} exceeds the ${canonDecimal(r.held)} held then`)
@@ -146,9 +146,19 @@ function bodyTx(body: unknown): Tx {
 
 // Mounted under /portfolios/:id (mergeParams), after requireAuth.
 export const transactionsRouter = Router({ mergeParams: true })
+const pidOf = (res: Response) => res.locals.portfolioId as number
 
-transactionsRouter.get('/transactions', async (req, res) => {
-  const pid = await ownedPortfolio(req, res)
+// Ownership first, so someone else's portfolio is a 404 whatever the body says. mutate() checks
+// again with the row locked.
+const owned = async (req: Request, res: Response, next: () => void) => {
+  res.locals.portfolioId = await ownedPortfolio(req, res)
+  next()
+}
+transactionsRouter.use('/transactions', owned)
+transactionsRouter.use('/analytics', owned)
+
+transactionsRouter.get('/transactions', async (_req, res) => {
+  const pid = pidOf(res)
   const { rows } = await pool.query(
     `SELECT ${COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY trade_date DESC, (type = 'SELL') DESC, id DESC`, [pid])
   res.json({ transactions: rows.map(toJson) })
@@ -186,29 +196,31 @@ transactionsRouter.delete('/transactions/:txId', async (req, res) => {
 
 const CSV_COLUMNS = ['date', 'type', 'symbol', 'quantity', 'price', 'fee', 'amount', 'note'] as const
 
-// POST { csv, commit?: boolean }. Without commit it only previews. Duplicates (same type, date,
-// symbol and numbers as an existing transaction or an earlier row) are skipped. Commit is
-// all-or-nothing and refused while any row has errors.
-transactionsRouter.post('/transactions/import', async (req, res) => {
-  const csv = req.body?.csv
+// Parses and validates the CSV, then marks each row ok, duplicate (same type, date, symbol and
+// numbers as an existing transaction or an earlier row) or error.
+async function classify(csv: unknown, db: Pick<PoolClient, 'query'>, pid: number) {
   if (typeof csv !== 'string' || !csv.trim()) throw new HttpError(400, 'Invalid request', { csv: 'Paste or upload a CSV file' })
-  const [header, ...data] = parseCsv(csv)
+  let parsed: string[][]
+  try { parsed = parseCsv(csv) } catch (e) { throw new HttpError(400, 'Invalid request', { csv: (e as Error).message }) }
+  const [header = [], ...data] = parsed
   const cols = header.map((h) => h.trim().toLowerCase())
   const unknown = cols.filter((c) => !(CSV_COLUMNS as readonly string[]).includes(c))
   const missing = ['date', 'type'].filter((c) => !cols.includes(c))
-  if (unknown.length || missing.length) {
+  const repeated = cols.filter((c, i) => cols.indexOf(c) !== i)
+  if (unknown.length || missing.length || repeated.length) {
     throw new HttpError(400, 'Invalid request', {
-      csv: `${missing.length ? `Missing column ${missing.join(', ')}. ` : ''}${unknown.length ? `Unknown column ${unknown.join(', ')}. ` : ''}Expected: ${CSV_COLUMNS.join(',')}`,
+      csv: `${missing.length ? `Missing column ${missing.join(', ')}. ` : ''}${unknown.length ? `Unknown column ${unknown.join(', ')}. ` : ''}${repeated.length ? `Repeated column ${repeated.join(', ')}. ` : ''}Expected: ${CSV_COLUMNS.join(',')}`,
     })
   }
   if (data.length > MAX_IMPORT_ROWS) throw new HttpError(400, `Import at most ${MAX_IMPORT_ROWS} rows at a time`)
 
-  const pid = await ownedPortfolio(req, res)
-  const existing = await pool.query(`SELECT ${COLS} FROM transactions WHERE portfolio_id = $1`, [pid])
+  const existing = await db.query(`SELECT ${COLS} FROM transactions WHERE portfolio_id = $1`, [pid])
   const seen = new Set(existing.rows.map((r) => dupKey(r as unknown as Tx)))
-
   const rows = data.map((cells, i) => {
     const line = i + 2 // 1-based, header is line 1
+    if (cells.length > cols.length) {
+      return { line, status: 'error' as const, errors: { row: `Has ${cells.length} cells but the header has ${cols.length}` } }
+    }
     const { tx, errors } = validateTx(Object.fromEntries(cols.map((c, k) => [c, cells[k]])))
     if (errors) return { line, status: 'error' as const, errors }
     const key = dupKey(tx!)
@@ -217,20 +229,25 @@ transactionsRouter.post('/transactions/import', async (req, res) => {
     return { line, status: 'ok' as const, transaction: tx! }
   })
   const count = (s: string) => rows.filter((r) => r.status === s).length
-  const summary = { total: rows.length, ok: count('ok'), duplicates: count('duplicate'), errors: count('error') }
+  return { rows, summary: { total: rows.length, ok: count('ok'), duplicates: count('duplicate'), errors: count('error') } }
+}
 
-  if (!req.body.commit) return void res.json({ summary, rows })
-  if (summary.errors) throw new HttpError(400, `${summary.errors} row(s) have errors. Fix them and import again.`)
-  const inserted = await mutate(req, res, async (c, p) => {
-    let n = 0
-    for (const r of rows) if (r.status === 'ok') { await insert(c, p, r.transaction!); n++ }
-    return n
+// POST { csv, commit?: true }. Without commit it only previews. Commit is all-or-nothing, refused
+// while any row has errors, and checks duplicates inside the locked transaction, so two commits of
+// the same file at once can't both insert it.
+transactionsRouter.post('/transactions/import', async (req, res) => {
+  if (req.body?.commit !== true) return void res.json(await classify(req.body?.csv, pool, pidOf(res)))
+  const result = await mutate(req, res, async (c, p) => {
+    const { rows, summary } = await classify(req.body.csv, c, p)
+    if (summary.errors) throw new HttpError(400, `${summary.errors} row(s) have errors. Fix them and import again.`)
+    for (const r of rows) if (r.status === 'ok') await insert(c, p, r.transaction!)
+    return { summary, inserted: summary.ok }
   })
-  res.status(201).json({ summary, inserted })
+  res.status(201).json(result)
 })
 
-transactionsRouter.get('/transactions/export', async (req, res) => {
-  const pid = await ownedPortfolio(req, res)
+transactionsRouter.get('/transactions/export', async (_req, res) => {
+  const pid = pidOf(res)
   const { rows } = await pool.query(`SELECT ${COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY ${ENGINE_ORDER}`, [pid])
   const body = toCsv([
     [...CSV_COLUMNS],
@@ -239,8 +256,8 @@ transactionsRouter.get('/transactions/export', async (req, res) => {
   res.type('text/csv').attachment(`portfolio-${pid}-transactions.csv`).send(body)
 })
 
-transactionsRouter.get('/analytics', async (req, res) => {
-  const pid = await ownedPortfolio(req, res)
+transactionsRouter.get('/analytics', async (_req, res) => {
+  const pid = pidOf(res)
   const { rows } = await pool.query(`SELECT ${COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY ${ENGINE_ORDER}`, [pid])
   const txs = rows.map(toJson)
   if (!txs.length) return void res.json({ empty: true })

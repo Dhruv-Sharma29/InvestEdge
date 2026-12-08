@@ -1,7 +1,7 @@
 # Caddy gets and renews a Let's Encrypt certificate for $DOMAIN automatically,
 # and redirects HTTP to HTTPS.
 {$DOMAIN} {
-	encode zstd gzip
+	encode gzip # zstd's encoder buffers cost memory we don't have on 1 GB
 
 	header {
 		Strict-Transport-Security "max-age=31536000"

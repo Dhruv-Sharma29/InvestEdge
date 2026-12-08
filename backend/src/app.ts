@@ -47,7 +47,9 @@ function sameOriginJson(req: Request, _res: Response, next: NextFunction) {
 export function createApp() {
   const app = express()
   app.disable('x-powered-by')
-  if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY)
+  // "1" means one proxy hop and must be a number: as a string Express reads it as an address to trust.
+  const proxy = process.env.TRUST_PROXY
+  if (proxy) app.set('trust proxy', /^\d+$/.test(proxy) ? Number(proxy) : proxy)
   app.use(requestLog)
   app.use('/api', sameOriginJson)
   app.use(express.json({ limit: '1mb' })) // room for a CSV import of a few thousand rows

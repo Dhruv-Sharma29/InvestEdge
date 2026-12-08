@@ -40,6 +40,8 @@ export async function api(method, url, body) {
   const text = await res.text()
   const data = text && res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : null
   if (!res.ok) {
+    // An expired session anywhere but the auth endpoints signs the app out (App listens).
+    if (res.status === 401 && !url.includes('/auth/')) dispatchEvent(new Event('ie:signed-out'))
     const err = new Error(data?.error?.message || res.statusText)
     err.status = res.status
     err.details = data?.error?.details ?? {}
