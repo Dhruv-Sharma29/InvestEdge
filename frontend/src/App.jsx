@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AuthPage, PortfoliosPage, TransactionsView } from './account.jsx'
+import { AuthPage, PortfoliosPage, TransactionsView, SnapshotsView } from './account.jsx'
 import { Legend, LineChart, PairedBars, SegmentedBar, Sparkline } from './charts.jsx'
 import * as f from './format.js'
 import { api, Card, Signed, Tile, TypePill } from './ui.jsx'
@@ -9,7 +9,7 @@ const SLOTS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23',
 const C = { value: SLOTS[0], cost: '#9c9c9c', drawdown: '#eb6263', weight: SLOTS[0], risk: SLOTS[1], cash: '#5e5e5e' }
 const BASE_VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk']]
 const DEMO_VIEWS = [...BASE_VIEWS, ['news', 'News']]
-const PORTFOLIO_VIEWS = [...BASE_VIEWS, ['news', 'News'], ['transactions', 'Transactions']]
+const PORTFOLIO_VIEWS = [...BASE_VIEWS, ['news', 'News'], ['transactions', 'Transactions'], ['snapshots', 'Snapshots']]
 const PAGES = { login: 'Sign in', register: 'Create account', portfolios: 'Portfolios' }
 const RANGES = [['1M', 30], ['3M', 91], ['6M', 182], ['1Y', 365], ['All', Infinity]]
 const REFRESH_MS = 15_000
@@ -410,6 +410,7 @@ function News({ url }) {
 function Dashboard({ route, p, poll, onChanged, currency }) {
   const { view, pid } = route
   if (view === 'transactions') return <TransactionsView pid={pid} currency={currency} onChanged={onChanged} />
+  if (view === 'snapshots') return <SnapshotsView pid={pid} />
   if (view === 'news') return <News url={pid ? `/api/v1/portfolios/${pid}/news` : '/api/v1/demo/news'} />
   if (!p) return null
   if (p.empty) {
@@ -451,7 +452,7 @@ export default function App() {
   }, [])
 
   const isDash = route.page === 'dash'
-  const url = !isDash || route.view === 'news' || route.view === 'transactions' ? null
+  const url = !isDash || ['news', 'transactions', 'snapshots'].includes(route.view) ? null
     : route.pid ? `/api/v1/portfolios/${route.pid}/analytics` : '/api/v1/demo/portfolio'
   const poll = usePoll(url, REFRESH_MS)
   const p = poll.data

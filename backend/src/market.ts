@@ -188,7 +188,7 @@ function refresh(symbol: string, from: string): Promise<string | null> {
       const s = rows[0]
       const covered = s && s.covered_from <= from
       if (covered && Date.now() - new Date(s.fetched_at).getTime() < CACHE_MS) return null
-      if (!takeCredit()) return 'the free plan allows 8 price requests a minute; try again in a minute'
+      if (!takeCredit()) return `the data plan allows ${process.env.MARKET_CALLS_PER_MINUTE || 8} price requests a minute; try again in a minute`
       try {
         // Already covered: fetch from the last stored bar (it may have been an intraday close).
         const bars = await provider().history(symbol, covered && s.last ? s.last : from)
@@ -277,8 +277,8 @@ export async function searchInstruments(query: string): Promise<Instrument[]> {
 /**
  * Metadata for each symbol: the Postgres cache, else an exact match from the provider's search.
  * A symbol the provider doesn't know maps to null. In demo mode any ticker is valid (it gets a
- * simulated price path) and is priced in dollars. If the provider can't be reached, the symbol is
- * assumed to be a dollar listing for now and looked up again next time.
+ * simulated price path) and is priced in dollars. If the provider can't be reached, an expired
+ * cache entry is still used; only a symbol never seen before is assumed to be a dollar listing.
  */
 export async function lookupInstruments(symbols: string[]): Promise<Map<string, Instrument | null>> {
   const out = new Map<string, Instrument | null>()
@@ -290,15 +290,16 @@ export async function lookupInstruments(symbols: string[]): Promise<Map<string, 
     return out
   }
   const { rows } = await pool.query(
-    `SELECT symbol, name, exchange, currency, type, country FROM instruments
-     WHERE symbol = ANY($1) AND updated_at > now() - make_interval(days => $2)`, [unique, INSTRUMENT_TTL_DAYS])
-  for (const r of rows) out.set(r.symbol, r)
+    `SELECT symbol, name, exchange, currency, type, country, updated_at > now() - make_interval(days => $2) AS fresh
+     FROM instruments WHERE symbol = ANY($1)`, [unique, INSTRUMENT_TTL_DAYS])
+  const cached = new Map(rows.map(({ fresh, ...r }) => [r.symbol, { fresh, r: r as Instrument }]))
+  for (const [s, c] of cached) if (c.fresh) out.set(s, c.r)
   for (const s of unique.filter((x) => !out.has(x))) {
     let found: Instrument | undefined
     try {
       found = (await searchInstruments(s)).find((i) => i.symbol === s)
     } catch {
-      out.set(s, { symbol: s, name: s, exchange: null, currency: 'USD', type: null, country: null })
+      out.set(s, cached.get(s)?.r ?? { symbol: s, name: s, exchange: null, currency: 'USD', type: null, country: null })
       continue
     }
     out.set(s, found ?? null)

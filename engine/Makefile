@@ -17,6 +17,7 @@ test: build/test_engine
 check: build/investedge-engine
 	./build/investedge-engine < tests/fixtures/sample_input.csv > build/sample_output.json
 	python3 tests/reference_check.py tests/fixtures/sample_input.csv build/sample_output.json
+	python3 tests/shape_check.py build/sample_output.json tests/fixtures/output_shape.txt
 
 clean:
 	rm -rf build

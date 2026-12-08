@@ -84,3 +84,21 @@ A series older than 15 minutes is topped up from its last stored bar, which
 costs one request whatever the length. A request for an earlier date than
 `covered_from` fetches the older history once. If a refresh fails, the stored
 bars are still served, with a warning.
+
+## analytics_snapshots
+
+Saved analytics, reproducible later (`004_analytics_snapshots.sql`).
+
+| Column | Type | Notes |
+|---|---|---|
+| id | BIGINT identity | primary key |
+| portfolio_id | BIGINT → portfolios | `ON DELETE CASCADE` |
+| created_at | TIMESTAMPTZ | |
+| note | TEXT | up to 200 characters |
+| contract, engine_version | TEXT | from the engine's output |
+| input_sha256 | TEXT | of the uncompressed input; equal hashes mean identical inputs |
+| input | BYTEA | gzip of the exact engine input, prices included |
+| report | JSONB | the engine's output |
+| context | JSONB | what the API adds: source, base currency, FX rates, labels, warning |
+
+Index: `(portfolio_id, created_at DESC)`.

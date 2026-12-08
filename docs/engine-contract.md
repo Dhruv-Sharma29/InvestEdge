@@ -1,15 +1,36 @@
-# Engine contract (v0)
+# Engine contract (1.0)
 
 The C++ engine (`engine/build/investedge-engine`) is a pure function: CSV
-sections on stdin, one JSON object on stdout. It has no network or file access.
-On invalid input it writes `engine: <message>` to stderr and exits 1. Phase 4 of
-the [plan](plan.md) replaces this with a versioned JSON contract.
+sections on stdin, one JSON object on stdout. It has no network, file or clock
+access, so the same input always gives the same output. On invalid input it
+writes `engine: <message>` to stderr and exits 1.
+
+## Versioning
+
+The contract version covers both input and output, as `MAJOR.MINOR`:
+
+- **Minor** bump: fields only added. Old readers keep working.
+- **Major** bump: a field removed, renamed or changing meaning.
+
+The input may start with a `#contract` section naming the version it was
+written for; the engine refuses a different major instead of misreading it.
+The output always starts with `contract` and `engineVersion` (the engine's own
+release, bumped whenever its numbers could change). The API checks the major
+and answers 502 if the engine speaks another one.
+
+`engine/tests/fixtures/output_shape.txt` pins the output's structure: every key
+path, and the version. `make -C engine check` fails if either changes without
+the other; the fix is to bump `CONTRACT_VERSION` in `src/engine.hpp` and rerun
+`tests/shape_check.py` with `--write`.
 
 ## Input
 
 Sections start with `#name`. The line after each marker is a header and is skipped.
 
 ```
+#contract             (optional)
+version
+1.0
 #securities
 symbol,name,sector
 AAPL,Apple Inc.,Technology
@@ -74,7 +95,7 @@ Validation (all errors are fatal):
 
 ## Output (top level)
 
-`asOf`, `totals`, `holdings[]`, `sectors[]` (plus a `Cash` entry when cash is
+`contract`, `engineVersion`, `asOf`, `totals`, `holdings[]`, `sectors[]` (plus a `Cash` entry when cash is
 held), `movers`, `series[]` (`value`, `cost` of open lots, cumulative
 `contributions`), `risk` (including `rollingVol[]` and `drawdown[]`), `benchmark`
 (only with a `#benchmark` section; includes `performance[]`), and `activity[]`
@@ -93,4 +114,5 @@ values are printed as `null`.
 - `make -C engine check`: compares 21 outputs, including the cash ledger and
   MWR, against an independent Python implementation (`tests/reference_check.py`)
   on a frozen fixture with fees, deposits, a withdrawal and dividends, to a
-  relative tolerance of 1e-9.
+  relative tolerance of 1e-9, and checks the output shape against the pinned
+  contract (above).

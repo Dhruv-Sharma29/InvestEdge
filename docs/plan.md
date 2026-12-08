@@ -65,11 +65,12 @@ Legend: ✅ done · 🔶 partial · ⬜ not started
 - ✅ Base currency per portfolio, with daily-rate conversion of prices, trades and dividends
 - Sectors beyond the built-in list need a paid data plan (`/profile`), so they stay "Unclassified"
 
-### Phase 4: Quantitative analytics (weeks 8–9) 🔶
+### Phase 4: Quantitative analytics (weeks 8–9) ✅
 - ✅ Benchmark, beta, alpha, correlation, Sortino, ES
-- ⬜ Versioned JSON input/output contract
-- ⬜ Engine integrated with persistent portfolios
-- ⬜ Calculation snapshots and versioning
+- ✅ Versioned engine contract (`contract`, `engineVersion`); a different major is refused on both sides; the output shape is pinned in CI
+- ✅ Engine integrated with persistent portfolios (since Phase 2)
+- ✅ Analytics snapshots: exact input and output saved; verify re-runs the engine and lists any differences; input downloadable to re-run by hand
+- Input stays CSV sections rather than JSON: it is the documented, versioned contract, and a JSON parser would be the engine's first dependency
 
 ### Phase 5: Portfolio lab (weeks 10–11) ⬜
 - ⬜ Covariance matrix

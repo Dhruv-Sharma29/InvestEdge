@@ -62,7 +62,7 @@ describe('price cache', () => {
     process.env.MARKET_CALLS_PER_MINUTE = '0'
     try {
       await assert.rejects(getCloses(['ZTB'], '2026-01-01'), (e: Error & { status: number }) =>
-        e.status === 503 && /ZTB \(the free plan allows 8 price requests a minute/.test(e.message))
+        e.status === 503 && /ZTB \(the data plan allows 0 price requests a minute/.test(e.message))
       assert.equal(requests.length, 0)
     } finally {
       delete process.env.MARKET_CALLS_PER_MINUTE
@@ -115,6 +115,20 @@ describe('instruments', () => {
     ] })
     const { searchInstruments } = await import('../src/market.ts')
     assert.deepEqual((await searchInstruments('zte')).map((i) => i.symbol), ['ZTE', 'ZTE.T'])
+  })
+
+  test('a London stock quoted in pence is converted with the pound rate divided by 100', async () => {
+    await pool.query("INSERT INTO instruments (symbol, name, currency) VALUES ('ZTL', 'Zeta London', 'GBp'), ('SPY', 'SPY', 'USD') ON CONFLICT (symbol) DO UPDATE SET currency = excluded.currency, updated_at = now()")
+    reply = (u) => {
+      const s = u.searchParams.get('symbol')!
+      const from = u.searchParams.get('start_date')!
+      return bars(s, from, Array(400).fill(s === 'ZTL' ? 250 : s === 'GBP/USD' ? 1.2 : 500)) // 250p = 2.50 GBP = 3.00 USD
+    }
+    const { analyze } = await import('../src/analytics.ts')
+    const run = await analyze({ symbols: ['ZTL'], trades: ['2026-01-05,ZTL,BUY,10,250,0'], cash: [], baseCurrency: 'USD' })
+    assert.equal(run.response.fx[0].pair, 'GBP/USD')
+    const cost = (run.report.totals as { cost: number }).cost
+    assert.ok(Math.abs(cost - 30) < 1e-9, `cost ${cost}`)
   })
 
   test('health reports the provider without calling it', async () => {

@@ -61,6 +61,16 @@ static void cashFlowsAreNotReturns() {
     assert(out.find("\"value\":1000") != std::string::npos); // 20 shares * 50
 }
 
+static void contractIsVersioned() {
+    std::string book = std::string("#contract\nversion\n1.0\n") + "#securities\nh\nAAA,A,T\n#trades\nh\n2025-01-01,AAA,BUY,1,1\n"
+        "#prices\nh\n2025-01-01,AAA,1\n2025-01-02,AAA,1\n";
+    std::string out = run(book);
+    assert(out.rfind(std::string("{\"contract\":\"") + CONTRACT_VERSION + "\",\"engineVersion\":", 0) == 0);
+    bool threw = false;
+    try { run("#contract\nversion\n2.0\n" + book.substr(book.find("#securities"))); } catch (const std::runtime_error&) { threw = true; }
+    assert(threw); // a future major version is refused, not misread
+}
+
 static void badInputIsRejected() {
     bool threw = false;
     try { run("#securities\nsymbol,name,sector\nAAA,Alpha,Tech\n#trades\nh\n2025-01-01,ZZZ,BUY,1,1\n"
@@ -207,5 +217,6 @@ int main() {
     drawdownAndRollingVol();
     cashFlowsAreNotReturns();
     badInputIsRejected();
+    contractIsVersioned();
     std::cout << "engine tests passed\n";
 }

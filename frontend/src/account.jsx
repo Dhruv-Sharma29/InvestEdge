@@ -377,3 +377,89 @@ export function TransactionsView({ pid, onChanged, currency }) {
     </>
   )
 }
+
+// ---------- snapshots ----------
+
+// Saved analytics. Each keeps the exact engine input, so Verify can re-run it and confirm the
+// saved numbers still come out the same.
+export function SnapshotsView({ pid }) {
+  const [list, setList] = useState(null)
+  const [note, setNote] = useState('')
+  const [msg, setMsg] = useState(null)
+  const [checks, setChecks] = useState({}) // id -> verify result
+  const [busy, setBusy] = useState(false)
+  const id = useId()
+  const base = `/api/v1/portfolios/${pid}/snapshots`
+
+  const load = () => api('GET', base).then((r) => setList(r.snapshots), (e) => setMsg({ error: e.message }))
+  useEffect(() => { setList(null); setChecks({}); load() }, [pid])
+
+  const act = async (fn, ok) => {
+    setBusy(true)
+    setMsg(null)
+    try {
+      await fn()
+      if (ok) { setMsg({ ok }); await load() } // save and delete change the list; verify doesn't
+    } catch (e) { setMsg({ error: e.message }) } finally { setBusy(false) }
+  }
+  const save = (e) => {
+    e.preventDefault()
+    act(async () => { await api('POST', base, { note }); setNote('') }, 'Snapshot saved.')
+  }
+  const verify = (s) => act(async () => {
+    const r = await api('POST', `${base}/${s.id}/verify`)
+    setChecks((c) => ({ ...c, [s.id]: r }))
+  })
+  const remove = (s) => {
+    if (confirm(`Delete the snapshot from ${f.date(s.createdAt)}? This cannot be undone.`)) act(() => api('DELETE', `${base}/${s.id}`), 'Snapshot deleted.')
+  }
+
+  return (
+    <Card title="Snapshots">
+      <p className="muted small">
+        A snapshot saves today's analytics together with the exact prices and transactions behind them. Verify re-runs
+        the engine on that saved input; the numbers must come out identical.
+      </p>
+      <form className="inline-form" onSubmit={save}>
+        <label htmlFor={`${id}-note`} className="sr-only">Note</label>
+        <input id={`${id}-note`} placeholder="Note, e.g. Year end" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+        <button className="btn primary" disabled={busy}>Save snapshot</button>
+      </form>
+      {msg?.error && <div className="banner" role="alert">{msg.error}</div>}
+      {msg?.ok && <p className="ok-msg" role="status">{msg.ok}</p>}
+      {!list && !msg?.error && <p className="muted">Loading…</p>}
+      {list?.length === 0 && <p className="muted">No snapshots yet.</p>}
+      {list?.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Saved</th><th>Note</th><th>Prices as of</th><th className="r">Value</th><th>Engine</th><th>Check</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {list.map((s) => {
+                const c = checks[s.id]
+                return (
+                  <tr key={s.id}>
+                    <td className="num">{new Date(s.createdAt).toLocaleString()}</td>
+                    <td className="ellipsis note-cell" title={s.note ?? ''}>{s.note ?? <span className="muted">—</span>}</td>
+                    <td className="num">{f.date(s.asOf)}</td>
+                    <td className="r num">{f.moneyIn(s.value, s.baseCurrency)}</td>
+                    <td className="muted" title={`Input SHA-256 ${s.inputSha256}`}>{s.engineVersion}</td>
+                    <td aria-live="polite">
+                      {!c ? <span className="muted">—</span>
+                        : c.match ? <span className="up">Matches</span>
+                          : <span className="down" title={c.differences.join(', ')}>Differs ({c.differences.length}{c.differences.length === 20 ? '+' : ''} values)</span>}
+                    </td>
+                    <td className="r row-actions">
+                      <button className="btn small-btn" disabled={busy} onClick={() => verify(s)}>Verify</button>
+                      <a className="btn small-btn" href={`${base}/${s.id}/input`} download>Input</a>
+                      <button className="btn small-btn danger" disabled={busy} onClick={() => remove(s)}>Delete</button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  )
+}

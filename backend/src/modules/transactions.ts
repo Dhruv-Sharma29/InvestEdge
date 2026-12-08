@@ -150,19 +150,15 @@ async function bodyTx(body: unknown): Promise<Tx> {
   return tx!
 }
 
-// Mounted under /portfolios/:id (mergeParams), after requireAuth.
+// Mounted under /portfolios/:id (mergeParams), after requireAuth and `owned`.
 export const transactionsRouter = Router({ mergeParams: true })
-const pidOf = (res: Response) => res.locals.portfolioId as number
+export const pidOf = (res: Response) => res.locals.portfolioId as number
 
-// Ownership first, so someone else's portfolio is a 404 whatever the body says. mutate() checks
-// again with the row locked.
-const owned = async (req: Request, res: Response, next: () => void) => {
+/** Middleware: 404 unless the signed-in user owns portfolio :id. mutate() checks again with the row locked. */
+export const owned = async (req: Request, res: Response, next: () => void) => {
   res.locals.portfolioId = await ownedPortfolio(req, res)
   next()
 }
-transactionsRouter.use('/transactions', owned)
-transactionsRouter.use('/analytics', owned)
-transactionsRouter.use('/news', owned)
 
 // `currencies` gives each symbol's trading currency, which its prices, fees and dividends are in.
 transactionsRouter.get('/transactions', async (_req, res) => {
@@ -270,21 +266,25 @@ transactionsRouter.get('/transactions/export', async (_req, res) => {
   res.type('text/csv').attachment(`portfolio-${pid}-transactions.csv`).send(body)
 })
 
-transactionsRouter.get('/analytics', async (_req, res) => {
-  const pid = pidOf(res)
+/** Runs the engine on a portfolio's whole ledger; null when it has no transactions. */
+export async function analyzePortfolio(pid: number) {
   const { rows } = await pool.query(`SELECT ${COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY ${ENGINE_ORDER}`, [pid])
   const txs = rows.map(toJson)
-  if (!txs.length) return void res.json({ empty: true })
-  const symbols = [...new Set(txs.flatMap((t) => (t.symbol ? [t.symbol] : [])))]
+  if (!txs.length) return null
   const { rows: [p] } = await pool.query('SELECT base_currency FROM portfolios WHERE id = $1', [pid])
-  res.json(await analyze({
+  return analyze({
     baseCurrency: p.base_currency,
-    symbols,
+    symbols: [...new Set(txs.flatMap((t) => (t.symbol ? [t.symbol] : [])))],
     trades: txs.filter((t) => t.type === 'BUY' || t.type === 'SELL')
       .map((t) => `${t.date},${t.symbol},${t.type},${t.quantity},${t.price},${t.fee}`),
     cash: txs.filter((t) => t.type !== 'BUY' && t.type !== 'SELL')
       .map((t) => `${t.date},${t.type},${t.symbol ?? ''},${t.amount}`),
-  }))
+  })
+}
+
+transactionsRouter.get('/analytics', async (_req, res) => {
+  const run = await analyzePortfolio(pidOf(res))
+  res.json(run ? run.response : { empty: true })
 })
 
 // Headlines naming the companies still held, largest cost first.

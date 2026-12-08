@@ -117,6 +117,11 @@ Input parseInput(std::istream& is) {
         } else if (section == "benchmark") {
             need(1);
             in.benchmark = c[0];
+        } else if (section == "contract") { // optional; absent means the current version
+            need(1);
+            std::string ours = CONTRACT_VERSION;
+            if (c[0].substr(0, c[0].find('.')) != ours.substr(0, ours.find('.')))
+                throw lineError(n, "input is for contract " + c[0] + "; this engine speaks " + ours);
         } else {
             throw lineError(n, "unknown section #" + section);
         }
@@ -303,7 +308,7 @@ void writeReport(const Input& in, std::ostream& os) {
 
     // ---- Emit ----
     Json j(os);
-    j.obj().kv("asOf", D[last]);
+    j.obj().kv("contract", CONTRACT_VERSION).kv("engineVersion", ENGINE_VERSION).kv("asOf", D[last]);
 
     j.key("totals").obj()
         .kv("value", total).kv("holdingsValue", holdingsValue).kv("cash", cash).kv("cost", totalCost)

@@ -16,6 +16,9 @@ import type { Bar } from './market.ts'
 export const DATA = path.join(import.meta.dirname, '../data')
 const BENCHMARK = process.env.BENCHMARK_SYMBOL || 'SPY'
 const BENCHMARK_LABEL = process.env.BENCHMARK_LABEL || 'S&P 500 (SPY)'
+// The engine contract this API speaks (see engine/src/engine.hpp). A different major is refused.
+export const CONTRACT = '1.0'
+const major = (v: unknown) => String(v).split('.')[0]
 
 export const readData = (name: string) => readFile(path.join(DATA, name), 'utf8').then((s) => s.trim())
 
@@ -36,6 +39,10 @@ export interface Book {
   baseCurrency?: string
 }
 
+// Exchanges that quote in a currency's minor unit: London in pence, Johannesburg in cents, Tel Aviv
+// in agorot. Prices are converted with the major currency's rate divided by 100.
+const MINOR_UNITS: Record<string, string> = { GBp: 'GBP', GBX: 'GBP', ZAc: 'ZAR', ILA: 'ILS' }
+
 const isoDaysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)
 
 /** Rate on `date` from a series sorted by date: the last close on or before it, else the first. */
@@ -48,11 +55,17 @@ export function rateOn(series: Bar[], date: string): number {
   return series[best].close
 }
 
+/**
+ * Runs the engine on a book. Returns the API response, plus the exact engine input and raw output
+ * for snapshots.
+ */
 export async function analyze(book: Book) {
   const base = book.baseCurrency ?? 'USD'
   const all = [...book.symbols, BENCHMARK]
   const [known, meta] = await Promise.all([referenceSecurities(), lookupInstruments(all)])
-  const currencyOf = (s: string) => meta.get(s)?.currency ?? 'USD'
+  const quoted = (s: string) => meta.get(s)?.currency ?? 'USD'
+  const currencyOf = (s: string) => MINOR_UNITS[quoted(s)] ?? quoted(s)
+  const scaleOf = (s: string) => (MINOR_UNITS[quoted(s)] ? 0.01 : 1)
   const pairs = [...new Set(all.map(currencyOf).filter((c) => c !== base))].map((c) => `${c}/${base}`)
 
   // At least a year of prices, so the risk numbers have something to work with.
@@ -63,7 +76,7 @@ export async function analyze(book: Book) {
   const fx = new Map<string, Bar[]>(pairs.map((p) => [p, closes.filter((c) => c.symbol === p)]))
   const rate = (symbol: string, date: string) => {
     const c = currencyOf(symbol)
-    return c === base ? 1 : rateOn(fx.get(`${c}/${base}`)!, date)
+    return scaleOf(symbol) * (c === base ? 1 : rateOn(fx.get(`${c}/${base}`)!, date))
   }
   const prices = closes.filter((c) => !c.symbol.includes('/'))
     .map((c) => `${c.date},${c.symbol},${c.close * rate(c.symbol, c.date)}`)
@@ -85,20 +98,32 @@ export async function analyze(book: Book) {
   })
   const sectorOrder = [...new Set([...known.values()].map((k) => k.sector)), 'ETFs', 'Unclassified', 'Cash']
 
-  let report
-  try {
-    report = await runEngine([
+  const input = [
+      '#contract', 'version', CONTRACT,
       '#securities', 'symbol,name,sector', ...securities,
       '#trades', 'date,symbol,side,qty,price,fee', ...trades,
       '#cash', 'date,type,symbol,amount', ...cash,
       '#benchmark', 'symbol', BENCHMARK,
       '#prices', 'date,symbol,close', ...prices, '',
-    ].join('\n'))
-  } catch (e) {
-    throw new HttpError(502, `Analytics engine failed: ${(e as Error).message}`)
-  }
+    ].join('\n')
+  const report = await runChecked(input)
   // The rate that valued today's holdings: the one on the last price date, not a newer FX close.
   const asOf = closes.reduce((d, c) => (!c.symbol.includes('/') && c.date > d ? c.date : d), '')
   const rates = pairs.map((pair) => ({ pair, rate: rateOn(fx.get(pair)!, asOf), date: asOf }))
-  return { source, warning, baseCurrency: base, fx: rates, sectorOrder, benchmarkLabel: BENCHMARK_LABEL, ...report }
+  const context = { source, warning, baseCurrency: base, fx: rates, sectorOrder, benchmarkLabel: BENCHMARK_LABEL }
+  return { response: { ...context, ...report }, context, report, input }
+}
+
+/** Runs the engine and checks it speaks our contract's major version. */
+export async function runChecked(input: string) {
+  let report
+  try {
+    report = await runEngine(input)
+  } catch (e) {
+    throw new HttpError(502, `Analytics engine failed: ${(e as Error).message}`)
+  }
+  if (major(report.contract) !== major(CONTRACT)) {
+    throw new HttpError(502, `Analytics engine speaks contract ${report.contract}; this API needs ${CONTRACT}`)
+  }
+  return report
 }

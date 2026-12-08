@@ -132,6 +132,32 @@ at once is saved once. At most 5000 rows, 1 MB per request.
 **CSV export.** The same columns. Cells that a spreadsheet would run as a
 formula (starting with `=`, `+`, `-` or `@`) are prefixed with `'`.
 
+## Snapshots (sign-in required)
+
+Saved analytics under `/portfolios/:id/snapshots`. Each keeps the exact engine
+input (transactions converted to the base currency, and every price used)
+beside the output, so it can be re-run later and must give the same numbers.
+At most 50 per portfolio.
+
+| Method | Path | Body | Success |
+|---|---|---|---|
+| GET | `/snapshots` | none | 200 `{ snapshots: Snapshot[] }`, newest first |
+| POST | `/snapshots` | `{ note? }` (up to 200 characters) | 201 `{ snapshot }`; 400 for an empty portfolio; 409 at the limit |
+| GET | `/snapshots/:sid` | none | 200 `{ snapshot, report }`, `report` shaped like `GET /analytics` |
+| GET | `/snapshots/:sid/input` | none | 200 `text/csv` attachment: the engine input, runnable with `investedge-engine < file` |
+| POST | `/snapshots/:sid/verify` | none | 200 `{ match, savedEngineVersion, engineVersion, differences[], reason? }` |
+| DELETE | `/snapshots/:sid` | none | 204 |
+
+```json
+{ "id": 3, "createdAt": "2026-12-08T12:16:20.000Z", "note": "Year end", "contract": "1.0", "engineVersion": "1.1.0",
+  "inputSha256": "9f2c…", "asOf": "2026-12-07", "value": 1375.71, "source": "twelvedata", "baseCurrency": "USD" }
+```
+
+`verify` re-runs the engine on the saved input and lists up to 20 paths whose
+values differ (`match: false` after an engine change that moved the numbers).
+A snapshot from another contract major isn't re-run: `match` is false and
+`reason` says why.
+
 ## Market (sign-in required)
 
 | Method | Path | Returns |

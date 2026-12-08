@@ -11,11 +11,11 @@ export const demoRouter = Router()
 
 demoRouter.get('/portfolio', async (_req, res) => {
   const [securities, trades, cash] = await Promise.all(['securities.csv', 'trades.csv', 'cash.csv'].map(readData))
-  res.json(await analyze({
+  res.json((await analyze({
     symbols: rows(securities).map((r) => r.split(',')[0]),
     trades: rows(trades),
     cash: rows(cash),
-  }))
+  })).response)
 })
 
 demoRouter.get('/news', async (_req, res) => {

@@ -65,6 +65,11 @@ long daysFromCivil(const std::string& iso);
 // value on the last day. NaN when no rate balances them. Annualize with (1+g)^(365/span) - 1.
 double moneyWeightedReturn(const std::vector<long>& days, const std::vector<double>& flows, double endValue);
 
+// Input/output contract. Minor: fields only added. Major: a field removed, renamed or changing
+// meaning; callers check the major. tests/fixtures/output_shape.txt pins the output's structure.
+inline constexpr const char* CONTRACT_VERSION = "1.0";
+inline constexpr const char* ENGINE_VERSION = "1.1.0";
+
 struct Input {
     std::vector<Security> securities;
     std::vector<Trade> trades;                     // sorted by date
