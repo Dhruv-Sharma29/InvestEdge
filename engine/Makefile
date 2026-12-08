@@ -13,7 +13,12 @@ build/test_engine: $(SRC) tests/test_engine.cpp $(HDR)
 test: build/test_engine
 	./build/test_engine
 
+# Cross-check the engine against an independent Python implementation on a frozen fixture.
+check: build/investedge-engine
+	./build/investedge-engine < tests/fixtures/sample_input.csv > build/sample_output.json
+	python3 tests/reference_check.py tests/fixtures/sample_input.csv build/sample_output.json
+
 clean:
 	rm -rf build
 
-.PHONY: test clean
+.PHONY: test check clean

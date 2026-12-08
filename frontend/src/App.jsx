@@ -103,11 +103,21 @@ function Logo() {
 function Overview({ p }) {
   const t = p.totals
   const [range, setRange] = useState('All')
-  const series = useMemo(() => {
-    const days = RANGES.find(([k]) => k === range)[1]
-    const end = Date.parse(p.series.at(-1).date)
-    return p.series.filter((d) => end - Date.parse(d.date) <= days * 86_400_000)
-  }, [p.series, range])
+  const days = RANGES.find(([k]) => k === range)[1]
+  const inRange = (rows) => {
+    const end = Date.parse(rows.at(-1).date)
+    return rows.filter((d) => end - Date.parse(d.date) <= days * 86_400_000)
+  }
+  const series = useMemo(() => inRange(p.series), [p.series, range])
+  const bench = p.benchmark
+  // Rebase both cumulative returns to 0% at the start of the selected range.
+  const perf = useMemo(() => {
+    if (!bench) return []
+    const rows = inRange(bench.performance)
+    const [p0, b0] = [rows[0].portfolio, rows[0].benchmark]
+    return rows.map((d) => ({ date: d.date, portfolio: (1 + d.portfolio) / (1 + p0) - 1, benchmark: (1 + d.benchmark) / (1 + b0) - 1 }))
+  }, [bench, range])
+  const lead = perf.length ? perf.at(-1).portfolio - perf.at(-1).benchmark : 0
 
   // Bar order and color slots follow the fixed sector order, counting only sectors held,
   // so neighbors in the bar are always neighbors in the validated palette.
@@ -150,6 +160,28 @@ function Overview({ p }) {
           yFormat={f.moneyCompact} tipFormat={f.money0}
         />
       </Card>
+
+      {bench && (
+        <Card
+          title={`Return vs ${p.benchmarkLabel}`}
+          aside={<Legend items={[{ label: 'Portfolio', color: C.value }, { label: p.benchmarkLabel, color: C.cost }]} />}
+        >
+          <div className="bench-stats">
+            <span><span className={`num ${f.tone(lead)}`}>{f.signedPct(lead, 1).replace('%', ' pts')}</span> <span className="muted">vs benchmark ({range})</span></span>
+            <span><strong>{bench.beta.toFixed(2)}</strong> <span className="muted">beta</span></span>
+            <span><strong className={f.tone(bench.alpha)}>{f.signedPct(bench.alpha, 1)}</strong> <span className="muted">alpha / yr</span></span>
+            <span><strong>{bench.correlation.toFixed(2)}</strong> <span className="muted">correlation</span></span>
+            <span><strong>{f.pct(bench.trackingError, 1)}</strong> <span className="muted">tracking error</span></span>
+            <span><strong>{bench.infoRatio.toFixed(2)}</strong> <span className="muted">information ratio</span></span>
+          </div>
+          <LineChart
+            data={perf} height={240} label={`Portfolio cumulative return compared with ${p.benchmarkLabel}`}
+            series={[{ key: 'portfolio', label: 'Portfolio', color: C.value }, { key: 'benchmark', label: p.benchmarkLabel, color: C.cost, width: 1.5 }]}
+            yFormat={(v) => f.pct(v, 0)} tipFormat={(v) => f.signedPct(v, 1)}
+          />
+          <p className="muted small note">Time-weighted, so buying and selling don't distort it. The statistics use the full history with a risk-free rate of 0; tracking error is how far daily returns stray from the benchmark.</p>
+        </Card>
+      )}
 
       <div className="grid-2">
         <Card title="Allocation by sector">
@@ -299,11 +331,13 @@ function Risk({ p }) {
     .map((h) => ({ label: h.symbol, weight: h.weight, risk: h.riskShare }))
   return (
     <>
-      <div className="tiles">
+      <div className="tiles tiles-3">
         <Tile label="Annualized volatility" value={f.pct(r.annVol, 1)} sub="Std. dev. of daily returns × √252" />
-        <Tile label="Max drawdown" value={f.pct(r.maxDrawdown, 1)} sub="Worst peak-to-trough fall" />
-        <Tile label="1-day VaR (95%)" value={f.money0(r.var95Amount)} sub={`${f.pct(r.var95)} · historical, not a worst case`} />
         <Tile label="Sharpe ratio" value={r.sharpe.toFixed(2)} sub="Annualized, risk-free rate = 0" />
+        <Tile label="Sortino ratio" value={r.sortino.toFixed(2)} sub="Like Sharpe, but only losing days count as risk" />
+        <Tile label="Max drawdown" value={f.pct(r.maxDrawdown, 1)} sub="Worst peak-to-trough fall" />
+        <Tile label="1-day VaR (95%)" value={f.money0(r.var95Amount)} sub={`${f.pct(r.var95)} · a bad day, not the worst day`} />
+        <Tile label="Expected Shortfall (95%)" value={f.money0(r.es95Amount)} sub={`${f.pct(r.es95)} · average loss on the worst 5% of days`} />
       </div>
       <div className="grid-2">
         <Card title="Drawdown from peak">

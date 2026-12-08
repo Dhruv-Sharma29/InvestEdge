@@ -1,0 +1,104 @@
+# InvestEdge development plan
+
+A full-stack software engineering and quantitative finance portfolio project:
+portfolio tracking, historical performance, risk analysis, benchmark comparison
+and hypothetical scenarios. It is an academic and personal project, not
+investment advice or a brokerage service.
+
+**Rule:** a financial calculation is done only when its output has been
+independently validated, not when the dashboard shows it.
+
+## Architecture
+
+A modular monolith. The React frontend calls a versioned REST API in Node.js and
+Express. Node orchestrates; the C++17 engine is the numerical source of truth.
+PostgreSQL holds persistent data from Phase 1. External providers: Twelve Data
+(prices), NewsAPI (news), an LLM behind the backend (Ask InvestEdge).
+
+Existing files move into the target structure incrementally; the working
+project is not rewritten just to match a folder layout.
+
+## Modules
+
+1. **Portfolio intelligence**: portfolios, transactions, FIFO, P&L, TWR and MWR, dividends and fees, allocation
+2. **Risk intelligence**: volatility, Sharpe, Sortino, drawdown, VaR and ES, beta and alpha, correlation and covariance, risk contribution, tracking error and information ratio
+3. **Market intelligence**: prices, history, instrument info, news, movers
+4. **Portfolio lab**: mean-variance optimization, efficient frontier, Monte Carlo, stress tests, what-if
+5. **Ask InvestEdge**: explains verified numbers; never computes or invents them
+6. **News intelligence**: holding-related news, relevance, deduplication, attribution
+7. **Monitoring and alerts**: price, drawdown, volatility, concentration and benchmark alerts
+8. **Reporting**: performance and risk reports, CSV and PDF export, reproducible summaries
+
+## Roadmap and status
+
+Legend: ✅ done · 🔶 partial · ⬜ not started
+
+### Phase 0: Stabilize (week 1) ✅
+- ✅ S&P 500 comparison (beta, alpha, correlation, tracking error, information ratio)
+- ✅ Sortino and Expected Shortfall
+- ✅ Unit tests with hand-derived values; independent Python reference check (14/14 metrics)
+- ✅ Sample data labeled as fictional (`backend/data/README.md`)
+- ✅ Secrets review: keys only in git-ignored `backend/.env`; history checked clean
+- ✅ CI: engine tests, reference check, frontend build
+- ✅ Methodology written down in [engine-contract.md](engine-contract.md)
+
+### Phase 1: Backend and database (weeks 2–3) ⬜
+- ⬜ PostgreSQL schema and migrations (decimal-safe money, auditable transactions)
+- ⬜ Authentication and per-portfolio ownership checks
+- ⬜ Structured logging and error handling
+- ⬜ `/api/v1` prefix
+
+### Phase 2: Portfolio management (weeks 4–5) ⬜
+- ⬜ Create and edit portfolios, transactions
+- ⬜ CSV import with validation and duplicate detection
+- ⬜ Cash, dividends, fees; money-weighted return
+- ⬜ Transaction history export
+
+### Phase 3: Market data (weeks 6–7) 🔶
+- 🔶 Provider abstraction (Twelve Data plus seeded demo market exist; no interface yet)
+- 🔶 Caching (15-minute in-memory) · ⬜ provider health checks
+- ✅ Demo and live modes, labeled in the UI
+- ⬜ Instrument search, exchange metadata, currency conversion
+
+### Phase 4: Quantitative analytics (weeks 8–9) 🔶
+- ✅ Benchmark, beta, alpha, correlation, Sortino, ES
+- ⬜ Versioned JSON input/output contract
+- ⬜ Engine integrated with persistent portfolios
+- ⬜ Calculation snapshots and versioning
+
+### Phase 5: Portfolio lab (weeks 10–11) ⬜
+- ⬜ Covariance matrix
+- ⬜ Mean-variance optimization, efficient frontier, constraints
+- ⬜ Monte Carlo simulation (labeled as hypothetical, never a prediction)
+- ⬜ Historical and hypothetical stress tests
+
+### Phase 6: AI and news (weeks 12–13) 🔶
+- 🔶 Holding-related news with attribution (headline match only; no scoring yet)
+- ⬜ Question-answering backend (Ask InvestEdge) with authorized tools that read engine output
+- ⬜ Evaluation set: every number cited must match the engine
+- ⬜ News relevance scoring and deduplication
+
+### Phase 7: Security and deployment (weeks 14–15) ⬜
+- ⬜ Docker and Docker Compose
+- ⬜ Rate limiting, security tests, monitoring
+- ⬜ Backups, account deletion, data export
+- ⬜ End-to-end tests
+
+### Phase 8: Demonstration (week 16) ⬜
+- ⬜ Demo datasets and walkthrough recording
+- ⬜ Full workflow: register → import → analyze → benchmark → simulate → ask a question → export
+
+## Deliberately deferred
+
+Brokerage and trade execution, automated trading, autonomous recommendations,
+real-time exchange feeds, mobile apps, institutional workspaces, payments,
+microservices.
+
+## Open decisions
+
+- **Tooling migration** (TypeScript, Tailwind, TanStack Query, CMake, GoogleTest):
+  migrate incrementally, each at the phase where it pays off, keeping the existing
+  tests green throughout.
+- **Market data terms:** check Twelve Data's terms before showing live data on a
+  public deployment; the demo mode avoids the question.
+- **Currency:** USD only today; INR holdings need the Phase 3 currency conversion.

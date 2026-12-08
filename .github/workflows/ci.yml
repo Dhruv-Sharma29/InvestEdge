@@ -8,6 +8,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: make -C engine test
+      - run: make -C engine check
       - run: make -C engine
       - run: npm --prefix frontend ci && npm --prefix frontend run build
       - run: npm --prefix backend ci

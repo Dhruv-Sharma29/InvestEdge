@@ -104,6 +104,9 @@ Input parseInput(std::istream& is) {
             if (v <= 0) throw lineError(n, "close must be positive");
             raw[c[1]][c[0]] = v;
             dateSet.insert(c[0]);
+        } else if (section == "benchmark") {
+            need(1);
+            in.benchmark = c[0];
         } else {
             throw lineError(n, "unknown section #" + section);
         }
@@ -131,6 +134,8 @@ Input parseInput(std::istream& is) {
         if (!known.count(t.symbol)) throw std::runtime_error("trade for unknown symbol " + t.symbol);
         if (!in.closes.count(t.symbol)) throw std::runtime_error("no closes for " + t.symbol);
     }
+    if (!in.benchmark.empty() && !in.closes.count(in.benchmark))
+        throw std::runtime_error("no closes for benchmark " + in.benchmark);
     std::stable_sort(in.trades.begin(), in.trades.end(),
                      [](const Trade& a, const Trade& b) { return a.date < b.date; });
     return in;
@@ -268,7 +273,9 @@ void writeReport(const Input& in, std::ostream& os) {
     auto dd = drawdownSeries(portRet);
     j.key("risk").obj()
         .kv("annVol", port.annVol).kv("sharpe", port.sharpe).kv("maxDrawdown", port.maxDrawdown)
-        .kv("var95", port.var95).kv("var95Amount", port.var95 * total).kv("totalReturn", port.totalReturn)
+        .kv("var95", port.var95).kv("var95Amount", port.var95 * total)
+        .kv("es95", port.es95).kv("es95Amount", port.es95 * total)
+        .kv("sortino", port.sortino).kv("totalReturn", port.totalReturn)
         .kv("window", static_cast<double>(W));
     j.key("rollingVol").arr();
     for (size_t k = 0; k < rv.size(); ++k) j.obj().kv("date", D[retIdx[k + W - 1]]).kv("v", rv[k]).end('}');
@@ -276,6 +283,27 @@ void writeReport(const Input& in, std::ostream& os) {
     j.key("drawdown").arr();
     for (size_t k = 0; k < dd.size(); ++k) j.obj().kv("date", D[retIdx[k]]).kv("v", dd[k]).end('}');
     j.end(']').end('}');
+
+    // Benchmark: same days as the portfolio's returns, both compounded from 0%.
+    if (!in.benchmark.empty()) {
+        std::vector<double> bench;
+        for (size_t i : retIdx) bench.push_back(px(in.benchmark, i) / px(in.benchmark, i - 1) - 1);
+        BenchmarkStats bs = benchmarkStats(portRet, bench);
+        RiskStats br = riskStats(bench);
+        j.key("benchmark").obj()
+            .kv("symbol", in.benchmark).kv("totalReturn", br.totalReturn).kv("annVol", br.annVol)
+            .kv("beta", bs.beta).kv("alpha", bs.alpha).kv("correlation", bs.correlation)
+            .kv("trackingError", bs.trackingError).kv("infoRatio", bs.infoRatio);
+        j.key("performance").arr();
+        double ip = 1, ib = 1;
+        if (!retIdx.empty()) j.obj().kv("date", D[retIdx[0] - 1]).kv("portfolio", 0.0).kv("benchmark", 0.0).end('}');
+        for (size_t k = 0; k < retIdx.size(); ++k) {
+            ip *= 1 + portRet[k];
+            ib *= 1 + bench[k];
+            j.obj().kv("date", D[retIdx[k]]).kv("portfolio", ip - 1).kv("benchmark", ib - 1).end('}');
+        }
+        j.end(']').end('}');
+    }
 
     j.key("activity").arr();
     for (auto it = activity.rbegin(); it != activity.rend(); ++it) {

@@ -11,6 +11,8 @@ const ENGINE = process.env.ENGINE_PATH || path.join(here, '../engine/build/inves
 const DATA = path.join(here, 'data')
 const DIST = path.join(here, '../frontend/dist')
 const PORT = Number(process.env.PORT) || 5055
+const BENCHMARK = process.env.BENCHMARK_SYMBOL || 'SPY'
+const BENCHMARK_LABEL = process.env.BENCHMARK_LABEL || 'S&P 500 (SPY)'
 
 // The engine is a fixed binary; nothing from the request reaches its path or arguments.
 function runEngine(input) {
@@ -47,12 +49,13 @@ const app = express()
 app.get('/api/portfolio', async (_req, res) => {
   try {
     const book = await loadBook()
-    const { source, warning, closes } = await getCloses(book.symbols)
+    const { source, warning, closes } = await getCloses([...book.symbols, BENCHMARK])
     const prices = closes.map((c) => `${c.date},${c.symbol},${c.close}`).join('\n')
     const report = await runEngine(
-      `#securities\n${book.securities}\n#trades\n${book.trades}\n#prices\ndate,symbol,close\n${prices}\n`,
+      `#securities\n${book.securities}\n#trades\n${book.trades}\n#benchmark\nsymbol\n${BENCHMARK}\n` +
+        `#prices\ndate,symbol,close\n${prices}\n`,
     )
-    res.json({ source, warning, sectorOrder: book.sectorOrder, ...report })
+    res.json({ source, warning, sectorOrder: book.sectorOrder, benchmarkLabel: BENCHMARK_LABEL, ...report })
   } catch (e) {
     console.error('[portfolio]', e.message)
     res.status(500).json({ error: e.message })

@@ -68,7 +68,43 @@ static void badInputIsRejected() {
     assert(threw);
 }
 
+// A series that moves exactly 2x the benchmark has beta 2, zero alpha, correlation 1.
+static void benchmarkBetaAlpha() {
+    std::vector<double> b = {0.01, -0.02, 0.015, 0.003, -0.007}, p;
+    for (double x : b) p.push_back(2 * x);
+    BenchmarkStats s = benchmarkStats(p, b);
+    assert(std::fabs(s.beta - 2) < 1e-12);
+    assert(std::fabs(s.alpha) < 1e-12);
+    assert(std::fabs(s.correlation - 1) < 1e-12);
+    assert(benchmarkStats(p, {0, 0, 0, 0, 0}).beta == 0); // flat benchmark: no division by zero
+}
+
+static void tailAndDownsideRisk() {
+    // 21 returns: k = floor(0.05 * 20) = 1, so VaR is the 2nd worst and ES averages the worst two.
+    std::vector<double> r = {-0.10, -0.05};
+    for (int i = 0; i < 19; ++i) r.push_back(0.01);
+    RiskStats s = riskStats(r);
+    assert(near(s.var95, 0.05));
+    assert(near(s.es95, 0.075));
+
+    // mean 0.005; downside deviation sqrt((0.01^2 + 0.02^2) / 4) = sqrt(0.000125)
+    RiskStats t = riskStats({0.02, -0.01, 0.03, -0.02});
+    assert(std::fabs(t.sortino - 0.005 / std::sqrt(0.000125) * std::sqrt(252.0)) < 1e-12);
+    assert(riskStats({0.01, 0.02, 0.03}).sortino == 0); // no losing days: undefined, reported as 0
+}
+
+static void trackingErrorAndInfoRatio() {
+    std::vector<double> b = {0.01, 0.02, -0.01, 0.0};
+    std::vector<double> p = {0.02, 0.01, 0.0, -0.01}; // active: +1%, -1%, +1%, -1%
+    BenchmarkStats s = benchmarkStats(p, b);
+    assert(std::fabs(s.trackingError - std::sqrt(0.0004 / 3) * std::sqrt(252.0)) < 1e-12);
+    assert(std::fabs(s.infoRatio) < 1e-12); // zero mean active return
+}
+
 int main() {
+    benchmarkBetaAlpha();
+    tailAndDownsideRisk();
+    trackingErrorAndInfoRatio();
     fifoMatchesOldestLotsFirst();
     oversellThrows();
     drawdownAndRollingVol();

@@ -13,6 +13,7 @@ const CACHE_MS = 15 * 60_000
 const DEMO = {
   AAPL: [196, 0.26, 1.1], MSFT: [418, 0.24, 1.0], NVDA: [128, 0.48, 1.7],
   JPM: [204, 0.22, 1.0], XOM: [112, 0.25, 0.6], JNJ: [151, 0.16, 0.5], COST: [905, 0.2, 0.7],
+  SPY: [602, 0.16, 1.0], // benchmark: the market factor itself
 }
 const DEMO_DEFAULT = [100, 0.3, 1]
 const ANCHOR = Date.UTC(2025, 11, 1) // simulation starts here so past trade prices never move

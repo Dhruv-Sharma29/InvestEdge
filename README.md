@@ -21,9 +21,10 @@ key to use real daily closes.
 |---|---|
 | Cost basis and realized P&L | **FIFO lot matching.** Each sell consumes the oldest open lots first (`std::deque` per symbol). Overselling is rejected. |
 | Time-weighted return | Each day's return uses the holdings at the previous close, so buying more shares never registers as a gain. |
-| Volatility, Sharpe | Sample std. dev. of daily returns × √252; Sharpe with the risk-free rate at 0 (shown in the UI). |
+| Volatility, Sharpe, Sortino | Sample std. dev. of daily returns × √252; Sharpe with the risk-free rate at 0 (shown in the UI); Sortino counts only losing days as risk. |
 | Max drawdown | Running peak of the compounded return index. |
-| 1-day VaR (95%) | Historical: the 5th-percentile daily return × current value. |
+| VaR and Expected Shortfall (95%) | Historical: the 5th-percentile daily return, and the average of the returns at or below it. |
+| Benchmark (S&P 500 via SPY) | Beta, Jensen's alpha, correlation, tracking error and information ratio, with both return series rebased to the selected range. |
 | Rolling volatility | 20-day sliding window with an O(1) Welford update. A running sum of squares was tried first; a unit test caught it losing precision. |
 | Share of risk | Weight × beta to the portfolio, per holding. Shows which positions drive the swings (in the demo, NVDA is 16% of the value but ~32% of the risk). |
 | Top movers | Max- and min-heap over day change. |
@@ -61,8 +62,13 @@ npm --prefix frontend run dev     # UI on :5173, proxies /api
 Tests:
 
 ```bash
-npm test          # FIFO matching, oversell, drawdown, rolling vol, cash-flow-free returns, bad input
+npm test               # engine unit tests with hand-derived expected values
+make -C engine check   # 14 metrics vs an independent Python implementation, to 1e-9
 ```
+
+Every formula convention (annualization, VaR index, Sortino target and so on)
+is pinned down in [docs/engine-contract.md](docs/engine-contract.md). The
+roadmap and status are in [docs/plan.md](docs/plan.md).
 
 ## Use your own data
 
