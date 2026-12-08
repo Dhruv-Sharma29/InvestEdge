@@ -82,10 +82,10 @@ Legend: ✅ done · 🔶 partial · ⬜ not started
 - ⬜ Evaluation set: every number cited must match the engine
 - ⬜ News relevance scoring and deduplication
 
-### Phase 7: Security and deployment (weeks 14–15) ⬜
-- ⬜ Docker and Docker Compose
-- ⬜ Rate limiting, security tests, monitoring
-- ⬜ Backups, account deletion, data export
+### Phase 7: Security and deployment (weeks 14–15) 🔶
+- ✅ Production Docker image, Compose stack and Caddy HTTPS with security headers, sized for a free Google Cloud e2-micro ([deployment.md](deployment.md)); CI builds the image
+- 🔶 Rate limiting (login only) · ⬜ security tests, monitoring
+- 🔶 Nightly database backups · ⬜ account deletion · 🔶 data export (transactions CSV)
 - ⬜ End-to-end tests
 
 ### Phase 8: Demonstration (week 16) ⬜

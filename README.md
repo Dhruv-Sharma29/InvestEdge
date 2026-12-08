@@ -103,6 +103,13 @@ Copy `backend/.env.example` to `backend/.env` and set `TWELVEDATA_API_KEY`
 for real daily closes, and `NEWSAPI_KEY` for headlines. With no news key, the
 News page stays empty rather than showing invented headlines.
 
+## Deploy
+
+[docs/deployment.md](docs/deployment.md) walks through running it on a free
+Google Cloud e2-micro VM: one `docker compose -f compose.prod.yml up -d --build`
+starts Postgres, the app and Caddy (automatic HTTPS). The whole stack idles at
+about 110 MB of RAM.
+
 ## Limitations
 
 - One currency (USD). Mixing USD and INR holdings needs FX conversion, which isn't built.

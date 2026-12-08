@@ -1,0 +1,58 @@
+# Production stack for one small VM: Postgres, the app, and Caddy for HTTPS.
+# Usage: docker compose -f compose.prod.yml up -d --build   (reads ./.env; see .env.production.example)
+name: investedge-prod # separate from the dev compose project, so dev and prod volumes never mix
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: investedge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: investedge
+    # Sized for a 1 GB machine.
+    command: postgres -c shared_buffers=64MB -c max_connections=20 -c work_mem=4MB -c maintenance_work_mem=32MB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U investedge -d investedge"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://investedge:${POSTGRES_PASSWORD}@db:5432/investedge
+      TRUST_PROXY: "1" # behind Caddy: the login throttle needs the real client IP
+      TWELVEDATA_API_KEY: ${TWELVEDATA_API_KEY:-}
+      NEWSAPI_KEY: ${NEWSAPI_KEY:-}
+      NODE_OPTIONS: --max-old-space-size=192
+    mem_limit: 320m
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificates: keep this volume, or Caddy re-issues on every start
+      - caddy_config:/config
+    mem_limit: 64m
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

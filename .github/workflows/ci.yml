@@ -26,3 +26,9 @@ jobs:
       - run: npm --prefix backend ci
       - run: npm --prefix backend run typecheck
       - run: npm --prefix backend test
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t investedge .

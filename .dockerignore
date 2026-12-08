@@ -1,0 +1,10 @@
+# Keep secrets and local build output out of the image.
+**/.env
+**/node_modules
+**/.DS_Store
+.git
+engine/build
+frontend/dist
+backups
+screenshots
+docs
