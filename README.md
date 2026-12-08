@@ -33,10 +33,11 @@ key to use real daily closes.
 
 ```
 frontend/  React + Vite. Hand-written SVG charts, no chart library.
-   │  GET /api/portfolio, /api/news   (polls every 15 s)
-backend/   Node + Express. Loads data/*.csv, fetches prices, runs the engine.
-   │  stdin: CSV sections (#securities, #trades, #prices)   stdout: one JSON report
+   │  /api/v1/demo/*   (polls every 15 s)    /api/v1/auth, /api/v1/portfolios
+backend/   Node + Express 5, TypeScript. Accounts, sessions, portfolios; runs the engine.
+   │  stdin: CSV sections (#securities, #trades, #benchmark, #prices)   stdout: one JSON report
 engine/    C++17, no dependencies. Parsing, FIFO ledger, risk math, JSON writer.
+   PostgreSQL 17 (Docker): users, sessions, portfolios. Plain-SQL migrations.
 ```
 
 The engine is a pure function from CSV to JSON. That keeps it testable
@@ -45,12 +46,16 @@ input.
 
 ## Run it
 
-Needs Node 22.9+, `make` and a C++17 compiler (clang or g++).
+Needs Node 24+, Docker, `make` and a C++17 compiler (clang or g++).
 
 ```bash
 npm run setup     # build the engine, install dependencies
+npm run db:up     # PostgreSQL in Docker, bound to 127.0.0.1 only
 npm start         # build the UI and serve everything on http://localhost:5055
 ```
+
+The demo dashboard works without the database; accounts and portfolios need it.
+Migrations run on startup.
 
 For development with hot reload, use two terminals:
 
@@ -62,9 +67,15 @@ npm --prefix frontend run dev     # UI on :5173, proxies /api
 Tests:
 
 ```bash
-npm test               # engine unit tests with hand-derived expected values
+npm test               # engine unit tests, Python cross-check, API typecheck and integration tests
 make -C engine check   # 14 metrics vs an independent Python implementation, to 1e-9
 ```
+
+The API tests run against a real Postgres (`investedge_test`, created by the
+compose file): registration, login throttling, session expiry, cross-user
+isolation and CSRF guards. The API is described in
+[docs/api-specification.md](docs/api-specification.md) and the tables in
+[docs/database-schema.md](docs/database-schema.md).
 
 Every formula convention (annualization, VaR index, Sortino target and so on)
 is pinned down in [docs/engine-contract.md](docs/engine-contract.md). The

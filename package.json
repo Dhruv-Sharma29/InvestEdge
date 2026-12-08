@@ -3,7 +3,9 @@
   "private": true,
   "scripts": {
     "setup": "make -C engine && npm --prefix backend install && npm --prefix frontend install",
-    "test": "make -C engine test check",
+    "test": "make -C engine test check && npm --prefix backend run typecheck && npm --prefix backend test",
+    "db:up": "docker compose up -d --wait db",
+    "db:down": "docker compose down",
     "build": "make -C engine && npm --prefix frontend run build",
     "start": "npm run build && npm --prefix backend start"
   }

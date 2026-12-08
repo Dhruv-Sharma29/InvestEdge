@@ -34,7 +34,7 @@ function usePoll(url, ms) {
         try {
           const res = await fetch(url)
           const body = await res.json()
-          if (!res.ok) throw new Error(body.error || res.statusText)
+          if (!res.ok) throw new Error(body.error?.message || res.statusText)
           if (alive) setState({ data: body, error: null, loading: false, updated: new Date() })
         } catch (e) {
           if (alive) setState((s) => ({ ...s, error: e.message, loading: false }))
@@ -367,7 +367,7 @@ function Risk({ p }) {
 }
 
 function News() {
-  const { data, error, loading } = usePoll('/api/news', 0)
+  const { data, error, loading } = usePoll('/api/v1/demo/news', 0)
   if (loading && !data) return <Card title="News"><p className="muted">Loading headlines…</p></Card>
   if (error) return <Card title="News"><p className="down">Couldn't load news: {error}</p></Card>
   if (!data.articles.length) {
@@ -402,7 +402,7 @@ function News() {
 
 export default function App() {
   const view = useHashView()
-  const { data: p, error, loading, updated } = usePoll('/api/portfolio', REFRESH_MS)
+  const { data: p, error, loading, updated } = usePoll('/api/v1/demo/portfolio', REFRESH_MS)
   const title = VIEWS.find(([k]) => k === view)[1]
   useEffect(() => { document.title = `${title} · InvestEdge` }, [title])
 

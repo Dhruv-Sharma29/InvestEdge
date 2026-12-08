@@ -42,14 +42,16 @@ Legend: ✅ done · 🔶 partial · ⬜ not started
 - ✅ CI: engine tests, reference check, frontend build
 - ✅ Methodology written down in [engine-contract.md](engine-contract.md)
 
-### Phase 1: Backend and database (weeks 2–3) ⬜
-- ⬜ PostgreSQL schema and migrations (decimal-safe money, auditable transactions)
-- ⬜ Authentication and per-portfolio ownership checks
-- ⬜ Structured logging and error handling
-- ⬜ `/api/v1` prefix
+### Phase 1: Backend and database (weeks 2–3) ✅
+- ✅ PostgreSQL 17 in Docker, forward-only SQL migrations under an advisory lock
+- ✅ Email and password accounts (scrypt), server-side sessions stored as hashes, login throttling
+- ✅ Per-user ownership on every portfolio query; another user's portfolio is a 404
+- ✅ Structured JSON logs with request ids; one error format; CSRF guards
+- ✅ `/api/v1` prefix; backend in TypeScript; integration tests against a real database
+- Decimal-safe money columns land with the transactions table in Phase 2
 
 ### Phase 2: Portfolio management (weeks 4–5) ⬜
-- ⬜ Create and edit portfolios, transactions
+- 🔶 Create and edit portfolios (API done, no UI yet) · ⬜ transactions
 - ⬜ CSV import with validation and duplicate detection
 - ⬜ Cash, dividends, fees; money-weighted return
 - ⬜ Transaction history export

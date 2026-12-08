@@ -1,0 +1,21 @@
+# Local development database. Bound to 127.0.0.1 only; the password is a dev default.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: investedge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-investedge_dev}
+      POSTGRES_DB: investedge
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U investedge -d investedge"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:
