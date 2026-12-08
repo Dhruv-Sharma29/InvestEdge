@@ -93,9 +93,10 @@ Legend: ✅ done · 🔶 partial · ⬜ not started
 - ✅ Nightly database backups, kept 14 days on the VM (copying them off the VM is the owner's step, see [deployment.md](deployment.md))
 - ✅ End-to-end test in Chrome (Playwright): the demo, sign-up, portfolio, manual and CSV transactions, a session ended elsewhere, data download, account deletion; runs in CI
 
-### Phase 8: Demonstration (week 16) ⬜
-- ⬜ Demo datasets and walkthrough recording
-- ⬜ Full workflow: register → import → analyze → benchmark → simulate → ask a question → export
+### Phase 8: Demonstration (week 16) ✅
+- ✅ Demo datasets: three importable portfolios (balanced, concentrated, rupee-based) filled at real closes, plus an import sample with duplicates and errors ([demo-data](demo-data/README.md)); a test keeps them importable
+- ✅ Walkthrough recording: a script drives Chrome through the whole workflow with captions and records a video and screenshots against any running instance
+- ✅ Full workflow documented in [walkthrough.md](walkthrough.md): register → import → analyze → benchmark → simulate → ask a question → export, then account deletion
 
 ## Deliberately deferred
 

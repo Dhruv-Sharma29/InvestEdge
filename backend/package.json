@@ -12,6 +12,8 @@
     "typecheck": "tsc",
     "test": "node --test --test-concurrency=1 \"tests/**/*.test.ts\"",
     "test:e2e": "node --test --test-concurrency=1 \"e2e/*.test.ts\"",
+    "demo:datasets": "node --env-file-if-exists=.env scripts/demo-datasets.ts",
+    "demo:walkthrough": "node scripts/walkthrough.ts",
     "eval:ask": "node --env-file-if-exists=.env scripts/ask-eval.ts"
   },
   "dependencies": {

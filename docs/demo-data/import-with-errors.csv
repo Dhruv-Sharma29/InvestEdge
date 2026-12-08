@@ -1,0 +1,8 @@
+date,type,symbol,quantity,price,fee,amount,note
+2025-12-02,DEPOSIT,,,,,12000,Opening deposit
+2025-12-03,BUY,AAPL,10,284.15,1,,
+2026-12-01,DEPOSIT,,,,,1500,Monthly saving
+2026-13-01,DEPOSIT,,,,,1500,Not a date
+2026-11-10,SPLIT,NVDA,10,,,,Not a transaction type
+2026-11-10,SELL,AAPL,,300.00,1,,Quantity missing
+2026-11-10,BUY,MSFT,2,'-450.00,1,,Negative price

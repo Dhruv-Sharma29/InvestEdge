@@ -22,6 +22,10 @@ dollar stock in a rupee portfolio is converted at each day's rate.
 |---|---|
 | ![Holdings](screenshots/holdings.png) | ![Risk](screenshots/risk.png) |
 
+**[Walkthrough](docs/walkthrough.md)** of the full workflow, from sign-up and a CSV
+import to the lab, Ask InvestEdge and export, with screenshots. To try it yourself,
+import one of the [demo portfolios](docs/demo-data/README.md).
+
 ## What it computes
 
 | Metric | How |

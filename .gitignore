@@ -4,3 +4,4 @@ engine/build/
 .env
 .DS_Store
 backups/
+docs/walkthrough/*.webm
