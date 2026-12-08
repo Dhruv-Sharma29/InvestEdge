@@ -91,7 +91,10 @@ snapshotsRouter.post('/:sid/verify', async (req, res) => {
     })
   }
   const now = await runChecked((await unzip(r.input)).toString('utf8'))
-  const diff = differences(r.report, now)
+  // Version labels change with every release; the numbers are what must match.
+  const { contract: _c1, engineVersion: _e1, ...saved } = r.report
+  const { contract: _c2, engineVersion: _e2, ...fresh } = now
+  const diff = differences(saved, fresh)
   res.json({ match: diff.length === 0, savedEngineVersion: r.engine_version, engineVersion: now.engineVersion, differences: diff })
 })
 

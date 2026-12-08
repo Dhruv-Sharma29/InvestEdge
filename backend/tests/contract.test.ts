@@ -13,5 +13,5 @@ const { runChecked } = await import('../src/analytics.ts')
 
 test('an engine on another contract major is a 502, not a silent misread', async () => {
   await assert.rejects(runChecked('#contract\nversion\n1.0\n'), (e: Error & { status: number }) =>
-    e.status === 502 && /speaks contract 2.0; this API needs 1.0/.test(e.message))
+    e.status === 502 && /speaks contract 2.0; this API needs 1\.\d/.test(e.message))
 })

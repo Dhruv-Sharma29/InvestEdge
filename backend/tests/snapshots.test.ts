@@ -4,6 +4,7 @@ import { before, describe, test } from 'node:test'
 import { call, pool, register } from './helpers.ts'
 import { ENGINE } from '../src/engine.ts'
 import { differences } from '../src/modules/snapshots.ts'
+import { CONTRACT } from '../src/analytics.ts'
 
 let alice = ''
 let bob = ''
@@ -32,7 +33,7 @@ describe('analytics snapshots', () => {
     assert.equal(r.status, 201)
     const s = r.json.snapshot
     assert.equal(s.note, 'Month end')
-    assert.equal(s.contract, '1.0')
+    assert.equal(s.contract, CONTRACT)
     assert.match(s.engineVersion, /^\d+\.\d+\.\d+$/)
     assert.match(s.inputSha256, /^[0-9a-f]{64}$/)
     assert.equal(s.asOf, live.asOf)
@@ -55,7 +56,7 @@ describe('analytics snapshots', () => {
     const [s] = (await call('GET', snaps(), { cookie: alice })).json.snapshots
     const input = await call('GET', `${snaps()}/${s.id}/input`, { cookie: alice })
     assert.match(input.headers.get('content-disposition')!, /snapshot-\d+-engine-input\.csv/)
-    assert.ok(input.text.startsWith('#contract\nversion\n1.0\n'))
+    assert.ok(input.text.startsWith(`#contract\nversion\n${CONTRACT}\n`))
     const byHand = JSON.parse(execFileSync(ENGINE, { input: input.text }).toString())
     const saved = (await call('GET', `${snaps()}/${s.id}`, { cookie: alice })).json.report
     assert.equal(byHand.totals.value, saved.totals.value)
@@ -67,6 +68,16 @@ describe('analytics snapshots', () => {
     const v = await call('POST', `${snaps()}/${s.id}/verify`, { cookie: alice })
     assert.equal(v.json.match, false)
     assert.deepEqual(v.json.differences, ['totals.value'])
+  })
+
+  test('a snapshot saved by an older minor version still verifies: only the numbers count', async () => {
+    const s = (await call('POST', snaps(), { cookie: alice })).json.snapshot
+    await pool.query(`UPDATE analytics_snapshots SET contract = '1.0', engine_version = '1.1.0',
+      report = report || '{"contract": "1.0", "engineVersion": "1.1.0"}' WHERE id = $1`, [s.id])
+    const v = await call('POST', `${snaps()}/${s.id}/verify`, { cookie: alice })
+    assert.equal(v.json.match, true)
+    assert.equal(v.json.savedEngineVersion, '1.1.0')
+    await call('DELETE', `${snaps()}/${s.id}`, { cookie: alice })
   })
 
   test('a snapshot from another contract major is reported, not re-run', async () => {

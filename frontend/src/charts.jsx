@@ -2,6 +2,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { dateShort, monthLabel } from './format.js'
 
+// Validated categorical order (dark surface). Slots are assigned in this order, never cycled.
+export const SLOTS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263']
+
 function useWidth() {
   const ref = useRef(null)
   const [width, setWidth] = useState(0)
@@ -27,9 +30,9 @@ function niceTicks(lo, hi, count = 4) {
 
 /**
  * Line / area chart with a snapping crosshair. Arrow keys move the crosshair when focused.
- * series: [{ key, label, color, area?, width? }]
+ * series: [{ key, label, color, area?, width? }]. The x axis is data[].date unless xKey and xFormat say otherwise.
  */
-export function LineChart({ data, series, height = 260, yFormat, tipFormat = yFormat, zeroBased = false, label }) {
+export function LineChart({ data, series, height = 260, yFormat, tipFormat = yFormat, zeroBased = false, label, xKey = 'date', xFormat }) {
   const [ref, width] = useWidth()
   const [hover, setHover] = useState(null)
   useEffect(() => setHover(null), [data])
@@ -49,8 +52,8 @@ export function LineChart({ data, series, height = 260, yFormat, tipFormat = yFo
   const y = (v) => pad.t + h - ((v - lo) / (hi - lo)) * h
   const base = y(zeroBased ? 0 : lo)
 
-  const span = n > 1 ? (Date.parse(data[n - 1].date) - Date.parse(data[0].date)) / 86_400_000 : 0
-  const xFmt = span > 120 ? monthLabel : dateShort
+  const span = !xFormat && n > 1 ? (Date.parse(data[n - 1].date) - Date.parse(data[0].date)) / 86_400_000 : 0
+  const xFmt = xFormat ?? (span > 120 ? monthLabel : dateShort)
   const xTicks = n > 1 ? [...new Set([0, 1, 2, 3, 4].map((k) => Math.round((k / 4) * (n - 1))))] : [0]
 
   const pick = (clientX) => {
@@ -86,7 +89,7 @@ export function LineChart({ data, series, height = 260, yFormat, tipFormat = yFo
           ))}
           {xTicks.map((i) => (
             <text key={i} className="tick" x={x(i)} y={height - 8}
-              textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}>{xFmt(data[i].date)}</text>
+              textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}>{xFmt(data[i][xKey])}</text>
           ))}
           {series.map((s) => {
             const line = data.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[s.key]).toFixed(1)}`).join('')
@@ -109,7 +112,7 @@ export function LineChart({ data, series, height = 260, yFormat, tipFormat = yFo
       )}
       {d && (
         <div className="tip" style={{ top: pad.t, ...(tipLeft ? { right: width - x(hover) + 12 } : { left: x(hover) + 12 }) }}>
-          <div className="tip-date">{dateShort(d.date)}</div>
+          <div className="tip-date">{xFormat ? xFormat(d[xKey]) : dateShort(d.date)}</div>
           {series.map((s) => (
             <div key={s.key} className="tip-row">
               <span className="key-line" style={{ background: s.color }} />
@@ -118,6 +121,43 @@ export function LineChart({ data, series, height = 260, yFormat, tipFormat = yFo
             </div>
           ))}
         </div>
+      )}
+    </div>
+  )
+}
+
+/** A line through `line` points plus labeled markers, on two value axes. Points: { x, y }. */
+export function Scatter({ line, marks, height = 260, xFormat, yFormat, xLabel, yLabel, label }) {
+  const [ref, width] = useWidth()
+  const pad = { t: 12, r: 16, b: 44, l: 64 }
+  const w = Math.max(width - pad.l - pad.r, 10)
+  const h = height - pad.t - pad.b
+  const all = [...line, ...marks]
+  const xt = niceTicks(Math.min(...all.map((p) => p.x)), Math.max(...all.map((p) => p.x)))
+  const yt = niceTicks(Math.min(...all.map((p) => p.y)), Math.max(...all.map((p) => p.y)))
+  const x = (v) => pad.l + ((v - xt[0]) / (xt.at(-1) - xt[0])) * w
+  const y = (v) => pad.t + h - ((v - yt[0]) / (yt.at(-1) - yt[0])) * h
+  return (
+    <div className="chart" ref={ref} style={{ height }}>
+      {width > 0 && (
+        <svg width={width} height={height} role="img" aria-label={label}>
+          {yt.map((t) => (
+            <g key={t}>
+              <line className="grid" x1={pad.l} x2={pad.l + w} y1={y(t)} y2={y(t)} />
+              <text className="tick" x={pad.l - 10} y={y(t)} dy="0.32em" textAnchor="end">{yFormat(t)}</text>
+            </g>
+          ))}
+          {xt.map((t) => <text key={t} className="tick" x={x(t)} y={pad.t + h + 16} textAnchor="middle">{xFormat(t)}</text>)}
+          <text className="tick" x={pad.l + w / 2} y={height - 4} textAnchor="middle">{xLabel}</text>
+          <text className="tick" transform={`translate(12 ${pad.t + h / 2}) rotate(-90)`} textAnchor="middle">{yLabel}</text>
+          <path d={line.map((p, i) => `${i ? 'L' : 'M'}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join('')}
+            fill="none" stroke={SLOTS[0]} strokeWidth={2} strokeLinejoin="round" />
+          {marks.map((m) => (
+            <circle key={m.label} cx={x(m.x)} cy={y(m.y)} r={5} fill={m.color} className="ring">
+              <title>{`${m.label}: ${yFormat(m.y)} at ${xFormat(m.x)}`}</title>
+            </circle>
+          ))}
+        </svg>
       )}
     </div>
   )

@@ -2,6 +2,7 @@
 // Reads securities, trades, cash events and daily closes as CSV sections on stdin,
 // writes one JSON report on stdout. No third-party dependencies.
 #pragma once
+#include <cstdint>
 #include <deque>
 #include <iosfwd>
 #include <map>
@@ -67,8 +68,12 @@ double moneyWeightedReturn(const std::vector<long>& days, const std::vector<doub
 
 // Input/output contract. Minor: fields only added. Major: a field removed, renamed or changing
 // meaning; callers check the major. tests/fixtures/output_shape.txt pins the output's structure.
-inline constexpr const char* CONTRACT_VERSION = "1.0";
-inline constexpr const char* ENGINE_VERSION = "1.1.0";
+inline constexpr const char* CONTRACT_VERSION = "1.1";
+inline constexpr const char* ENGINE_VERSION = "1.2.0";
+
+// Portfolio lab, run only when the input has a #lab or #shocks section.
+struct LabParams { bool on = false; double maxWeight = 0.4; int paths = 2000, horizon = 252; std::uint64_t seed = 1; };
+struct Shock { std::string scope, target; double move; }; // scope: market (times beta), sector or symbol
 
 struct Input {
     std::vector<Security> securities;
@@ -77,8 +82,22 @@ struct Input {
     std::vector<std::string> dates;                // sorted, unique
     std::map<std::string, std::vector<double>> closes; // symbol -> close per date (gaps forward-filled)
     std::string benchmark;                         // optional; must have closes
+    LabParams lab;
+    std::vector<Shock> shocks;                     // one hypothetical scenario each
 };
 Input parseInput(std::istream& in);
 void writeReport(const Input& in, std::ostream& out);
+
+using Matrix = std::vector<std::vector<double>>;
+struct SplitMix64 { std::uint64_t state; std::uint64_t next(); };
+struct LabPoint { double lambda, ret, vol; std::vector<double> w; };
+struct Band { int day; double p5, p25, p50, p75, p95; };
+struct MonteCarlo { std::vector<Band> bands; double probLoss = 0; };
+std::vector<double> projectCappedSimplex(const std::vector<double>& v, double cap);
+std::vector<double> meanVariance(const Matrix& cov, const std::vector<double>& mu, double lambda, double cap,
+                                 std::vector<double> start);
+LabPoint labPoint(const Matrix& cov, const std::vector<double>& mu, double lambda, std::vector<double> w);
+std::vector<LabPoint> efficientFrontier(const Matrix& cov, const std::vector<double>& mu, double cap, size_t points);
+MonteCarlo monteCarlo(const std::vector<double>& daily, double start, int paths, int horizon, std::uint64_t seed);
 
 } // namespace ie

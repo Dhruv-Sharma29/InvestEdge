@@ -132,6 +132,26 @@ at once is saved once. At most 5000 rows, 1 MB per request.
 **CSV export.** The same columns. Cells that a spreadsheet would run as a
 formula (starting with `=`, `+`, `-` or `@`) are prefixed with `'`.
 
+## Portfolio lab
+
+`POST /portfolios/:id/lab` (sign-in required) and `POST /demo/lab` (public,
+the sample book) run the engine's lab on the current holdings. Every field is
+optional:
+
+| Field | Default | Allowed |
+|---|---|---|
+| `maxWeight` | 0.4 | 0.05 to 1, the most any holding may weigh on the frontier |
+| `paths` | 2000 | whole number, 100 to 10000 |
+| `horizonDays` | 252 | whole number, 5 to 1260 trading days |
+| `seed` | 1 | whole number, 0 to 2147483647; the same seed gives the same simulation |
+| `shocks` | `[]` | up to 10 of `{ scope: "market" \| "sector" \| "symbol", target, move }`; `target` (not for market) up to 60 characters without commas or line breaks; `move` above −1 and at most 1 |
+
+Returns 200 `{ source, warning, baseCurrency, fx, sectorOrder, benchmarkLabel, asOf, lab }`,
+`lab` as in [engine-contract.md](engine-contract.md#portfolio-lab). When the
+lab can't run (fewer than two holdings, or a cap below 1 / holdings) `lab` is
+`{ reason }`, still 200. 400 with field errors for invalid settings, or for a
+portfolio with no transactions.
+
 ## Snapshots (sign-in required)
 
 Saved analytics under `/portfolios/:id/snapshots`. Each keeps the exact engine
@@ -149,12 +169,14 @@ At most 50 per portfolio.
 | DELETE | `/snapshots/:sid` | none | 204 |
 
 ```json
-{ "id": 3, "createdAt": "2026-12-08T12:16:20.000Z", "note": "Year end", "contract": "1.0", "engineVersion": "1.1.0",
+{ "id": 3, "createdAt": "2026-12-08T12:16:20.000Z", "note": "Year end", "contract": "1.1", "engineVersion": "1.2.0",
   "inputSha256": "9f2c…", "asOf": "2026-12-07", "value": 1375.71, "source": "twelvedata", "baseCurrency": "USD" }
 ```
 
 `verify` re-runs the engine on the saved input and lists up to 20 paths whose
 values differ (`match: false` after an engine change that moved the numbers).
+`contract` and `engineVersion` aren't compared, so a snapshot from an older
+minor version still matches if its numbers do.
 A snapshot from another contract major isn't re-run: `match` is false and
 `reason` says why.
 
@@ -172,4 +194,5 @@ account.
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/demo/portfolio` | The engine report (see [engine-contract.md](engine-contract.md)) for the sample book, plus `source` (`demo` or `twelvedata`), `warning` (set when cached prices could not be refreshed), `baseCurrency`, `fx`, `sectorOrder` and `benchmarkLabel` |
+| POST | `/demo/lab` | The portfolio lab for the sample book (see [Portfolio lab](#portfolio-lab)) |
 | GET | `/demo/news` | Headlines for the holdings, or an empty list when no `NEWSAPI_KEY` is set |

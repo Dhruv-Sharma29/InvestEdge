@@ -1,4 +1,4 @@
-# Engine contract (1.0)
+# Engine contract (1.1)
 
 The C++ engine (`engine/build/investedge-engine`) is a pure function: CSV
 sections on stdin, one JSON object on stdout. It has no network, file or clock
@@ -11,6 +11,8 @@ The contract version covers both input and output, as `MAJOR.MINOR`:
 
 - **Minor** bump: fields only added. Old readers keep working.
 - **Major** bump: a field removed, renamed or changing meaning.
+
+1.1 added the portfolio lab (`#lab`, `#shocks`, output `lab`).
 
 The input may start with a `#contract` section naming the version it was
 written for; the engine refuses a different major instead of misreading it.
@@ -30,7 +32,7 @@ Sections start with `#name`. The line after each marker is a header and is skipp
 ```
 #contract             (optional)
 version
-1.0
+1.1
 #securities
 symbol,name,sector
 AAPL,Apple Inc.,Technology
@@ -47,7 +49,22 @@ SPY
 #prices
 date,symbol,close
 2025-12-01,AAPL,196.40
+#lab                  (optional; any setting may be left out)
+name,value
+maxWeight,0.4         (frontier cap per holding, 0 < x <= 1)
+paths,2000            (Monte Carlo paths, 1 to 100000)
+horizon,252           (trading days, 1 to 5000)
+seed,1                (0 to 2^53 - 1)
+#shocks               (optional; one hypothetical scenario per row)
+scope,target,move
+market,,-0.2          (each holding moves by beta x move)
+sector,Technology,-0.25
+symbol,NVDA,-0.3
 ```
+
+A `#lab` or `#shocks` section turns the lab on. Its settings are validated like
+everything else: unknown settings, out-of-range values and a `move` at or below
+-1 are errors.
 
 Validation (all errors are fatal):
 - `side` is `BUY` or `SELL`; `qty`, `price` and `close` are positive, finite numbers; `fee` is not negative.
@@ -93,6 +110,27 @@ Validation (all errors are fatal):
 | `trackingError` | sample stdev of `r − b` × √252 |
 | `infoRatio` | `mean(r − b) × 252 / trackingError` |
 
+### Portfolio lab
+
+Built from the current holdings and the last `W = min(252, dates − 1)` daily
+returns of each. Annualized: mean × 252, sample covariance × 252. It describes
+that history and is never a forecast.
+
+| Output | Definition |
+|---|---|
+| `assets[]` | per holding: `meanReturn`, `vol` (√ of the covariance diagonal), `beta` vs the benchmark over the window (1 without one), `weight` (share of the invested value, cash excluded) |
+| `correlation` | matrix, rows and columns in `assets` order |
+| `frontier[]` | 15 portfolios from minimum variance to the highest return the cap allows, at evenly spaced returns. Each minimizes `w'Σw − λ·μ'w` subject to `Σw = 1`, `0 ≤ w ≤ maxWeight` (long only); `λ` is bisected to hit each return. Solved by accelerated projected gradient (FISTA with restart; projection onto the capped simplex by bisection on its threshold) until no weight moves by `1e-14`. Points carry `lambda`, `return`, `vol`, `sharpe` (risk-free 0) and `weights` |
+| `minVariance` | the first frontier point (`λ = 0`) |
+| `maxSharpe` | the frontier point with the highest Sharpe (the best of the 15, not the exact tangency portfolio) |
+| `current` | today's invested mix on the same statistics; `lambda` is `null` |
+| `monteCarlo` | `paths` paths of `horizon` days starting at `totals.value`. Each day is drawn with replacement from the window's daily returns of the current mix, cash included at 0% with weights held fixed. Draws go day by day across paths from SplitMix64 seeded with `seed`, index `next() mod W`. `bands[]` holds the `p5, p25, p50, p75, p95` path values (`sorted[⌊p·(paths−1)⌋]`) on day 0, every 5th day and the last; `probLoss` is the share of paths ending below the start |
+| `stress.historical[]` | the worst compounded 1, 5 and 21-day runs of the current mix over the whole price history, with `from` (the close before) and `to`, `return` and `pnl` (`return × totals.value`) |
+| `stress.scenarios[]` | per `#shocks` row: each holding moves by `beta × move` (market), `move` if its sector or symbol matches, else 0, floored at −100%; `return` is the value-weighted sum with cash unmoved |
+
+If the lab can't run, `lab` is just `{ reason }`: fewer than two holdings,
+fewer than 20 days of returns, or a cap below `1 / holdings`.
+
 ## Output (top level)
 
 `contract`, `engineVersion`, `asOf`, `totals`, `holdings[]`, `sectors[]` (plus a `Cash` entry when cash is
@@ -100,7 +138,10 @@ held), `movers`, `series[]` (`value`, `cost` of open lots, cumulative
 `contributions`), `risk` (including `rollingVol[]` and `drawdown[]`), `benchmark`
 (only with a `#benchmark` section; includes `performance[]`), and `activity[]`
 (newest first; cash events have `side` set to their type and `qty`, `price`,
-`fee` and `realized` set to `null`; `realized` is also `null` for buys).
+`fee` and `realized` set to `null`; `realized` is also `null` for buys), and
+`lab` (only with `#lab` or `#shocks`; see above, keys `from`, `to`, `days`,
+`maxWeight`, `assets`, `correlation`, `current`, `minVariance`, `maxSharpe`,
+`frontier`, `monteCarlo`, `stress`).
 
 `totals` holds `value` (holdings + cash), `holdingsValue`, `cash`, `cost`,
 `unrealized`, `unrealizedPct`, `realized`, `dividends`, `fees`,
@@ -111,8 +152,14 @@ values are printed as `null`.
 ## Verification
 
 - `make -C engine test`: unit tests with hand-derived expected values.
-- `make -C engine check`: compares 21 outputs, including the cash ledger and
+- `make -C engine check`: compares 21 portfolio outputs, including the cash ledger and
   MWR, against an independent Python implementation (`tests/reference_check.py`)
   on a frozen fixture with fees, deposits, a withdrawal and dividends, to a
   relative tolerance of 1e-9, and checks the output shape against the pinned
-  contract (above).
+  contract (above). The fixture runs with `tests/fixtures/lab_params.csv`
+  appended, and the lab is checked too: means, volatilities, betas and every
+  correlation recomputed; every frontier portfolio shown optimal for its `λ`
+  by the KKT conditions (equal gradient `2Σw − λμ` on weights strictly inside
+  the bounds, no lower at 0, no higher at the cap), its endpoint equal to the
+  highest return the cap allows; the Monte Carlo replayed draw for draw with
+  its own SplitMix64; the stress results recomputed. 444 checks in all.

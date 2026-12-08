@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <istream>
 #include <limits>
+#include <numeric>
 #include <ostream>
 #include <queue>
 #include <set>
@@ -117,6 +118,29 @@ Input parseInput(std::istream& is) {
         } else if (section == "benchmark") {
             need(1);
             in.benchmark = c[0];
+        } else if (section == "lab") {
+            need(2);
+            in.lab.on = true;
+            double v = toNum(c[1], n);
+            auto whole = [&](double lo, double hi) {
+                if (v != std::floor(v) || v < lo || v > hi)
+                    throw lineError(n, c[0] + " must be a whole number from " + std::to_string(long(lo)) + " to " + std::to_string(long(hi)));
+                return v;
+            };
+            if (c[0] == "maxWeight") {
+                if (v <= 0 || v > 1) throw lineError(n, "maxWeight must be above 0 and at most 1");
+                in.lab.maxWeight = v;
+            } else if (c[0] == "paths") in.lab.paths = int(whole(1, 100000));
+            else if (c[0] == "horizon") in.lab.horizon = int(whole(1, 5000));
+            else if (c[0] == "seed") in.lab.seed = std::uint64_t(whole(0, 9007199254740991.0));
+            else throw lineError(n, "unknown lab setting " + c[0]);
+        } else if (section == "shocks") {
+            need(3);
+            in.lab.on = true;
+            if (c[0] != "market" && c[0] != "sector" && c[0] != "symbol") throw lineError(n, "scope must be market, sector or symbol");
+            Shock k{c[0], c[1], toNum(c[2], n)};
+            if (k.move <= -1) throw lineError(n, "a move must be above -1 (-100%)");
+            in.shocks.push_back(k);
         } else if (section == "contract") { // optional; absent means the current version
             need(1);
             std::string ours = CONTRACT_VERSION;
@@ -395,6 +419,122 @@ void writeReport(const Input& in, std::ostream& os) {
             j.obj().kv("date", D[retIdx[k]]).kv("portfolio", ip - 1).kv("benchmark", ib - 1).end('}');
         }
         j.end(']').end('}');
+    }
+
+    // ---- Portfolio lab ----
+    // Current holdings over their last year (up to 252 days) of daily returns. Built on past returns:
+    // it shows what that history implies, never a forecast.
+    if (in.lab.on) {
+        j.key("lab").obj();
+        const LabParams& P = in.lab;
+        const size_t m = hs.size(), W = std::min<size_t>(252, n - 1), first = n - W;
+        std::string reason;
+        if (m < 2) reason = "The lab needs at least two holdings.";
+        else if (W < 20) reason = "The lab needs at least 20 days of prices.";
+        else if (P.maxWeight * m < 1 - 1e-12)
+            reason = "With " + std::to_string(m) + " holdings the weight cap must be at least " +
+                     std::to_string(int(std::ceil(100.0 / m))) + "%.";
+        if (!reason.empty()) {
+            j.kv("reason", reason).end('}');
+        } else {
+            auto window = [&](const std::string& s) {
+                std::vector<double> r;
+                for (size_t i = first; i < n; ++i) r.push_back(px(s, i) / px(s, i - 1) - 1);
+                return r;
+            };
+            std::vector<std::vector<double>> R;
+            for (auto& h : hs) R.push_back(window(h.sym));
+            std::vector<double> bench = in.benchmark.empty() ? std::vector<double>{} : window(in.benchmark);
+            double benchVar = bench.empty() ? 0 : covariance(bench, bench);
+
+            // Annualized: mean * 252, covariance * 252. beta is vs the benchmark, 1 without one.
+            Matrix S(m, std::vector<double>(m));
+            std::vector<double> mu(m), beta(m, 1.0), invested(m);
+            for (size_t a = 0; a < m; ++a) {
+                mu[a] = std::accumulate(R[a].begin(), R[a].end(), 0.0) / W * 252;
+                for (size_t b = 0; b < m; ++b) S[a][b] = covariance(R[a], R[b]) * 252;
+                if (benchVar > 0) beta[a] = covariance(R[a], bench) / benchVar;
+                invested[a] = hs[a].value / holdingsValue;
+            }
+            auto point = [&](const LabPoint& p) {
+                j.obj().kv("lambda", p.lambda).kv("return", p.ret).kv("vol", p.vol).kv("sharpe", p.vol > 0 ? p.ret / p.vol : 0);
+                j.key("weights").arr();
+                for (double w : p.w) j.num(w);
+                j.end(']').end('}');
+            };
+
+            j.kv("from", D[first - 1]).kv("to", D[last]).kv("days", static_cast<double>(W)).kv("maxWeight", P.maxWeight);
+            j.key("assets").arr();
+            for (size_t a = 0; a < m; ++a)
+                j.obj().kv("symbol", hs[a].sym).kv("sector", sec.at(hs[a].sym)->sector).kv("meanReturn", mu[a])
+                    .kv("vol", std::sqrt(S[a][a])).kv("beta", beta[a]).kv("weight", invested[a]).end('}');
+            j.end(']');
+            j.key("correlation").arr();
+            for (size_t a = 0; a < m; ++a) {
+                j.arr();
+                for (size_t b = 0; b < m; ++b) j.num(S[a][a] > 0 && S[b][b] > 0 ? S[a][b] / std::sqrt(S[a][a] * S[b][b]) : 0);
+                j.end(']');
+            }
+            j.end(']');
+
+            // Frontier and current mix cover the invested part; cash sits outside the optimization.
+            auto frontier = efficientFrontier(S, mu, P.maxWeight, 15);
+            // ponytail: max Sharpe is the best of the 15 frontier points, not the exact tangency portfolio.
+            auto best = std::max_element(frontier.begin(), frontier.end(), [](const LabPoint& a, const LabPoint& b) {
+                return (a.vol > 0 ? a.ret / a.vol : 0) < (b.vol > 0 ? b.ret / b.vol : 0);
+            });
+            j.key("current"); point(labPoint(S, mu, NaN, invested));
+            j.key("minVariance"); point(frontier.front());
+            j.key("maxSharpe"); point(*best);
+            j.key("frontier").arr();
+            for (auto& p : frontier) point(p);
+            j.end(']');
+
+            // Monte Carlo and stress use the whole portfolio, cash included at 0% (weights held fixed).
+            auto mix = [&](size_t i) {
+                double r = 0;
+                for (auto& h : hs) r += h.value / total * (px(h.sym, i) / px(h.sym, i - 1) - 1);
+                return r;
+            };
+            std::vector<double> daily, history;
+            for (size_t i = first; i < n; ++i) daily.push_back(mix(i));
+            for (size_t i = 1; i < n; ++i) history.push_back(mix(i));
+            MonteCarlo mc = monteCarlo(daily, total, P.paths, P.horizon, P.seed);
+            j.key("monteCarlo").obj().kv("paths", P.paths).kv("horizon", P.horizon)
+                .kv("seed", static_cast<double>(P.seed)).kv("start", total).kv("probLoss", mc.probLoss);
+            j.key("bands").arr();
+            for (auto& b : mc.bands)
+                j.obj().kv("day", b.day).kv("p5", b.p5).kv("p25", b.p25).kv("p50", b.p50).kv("p75", b.p75).kv("p95", b.p95).end('}');
+            j.end(']').end('}');
+
+            j.key("stress").obj();
+            j.key("historical").arr(); // worst compounded run of k days in the price history
+            for (size_t k : {1, 5, 21}) {
+                if (history.size() < k) continue;
+                double worst = INFINITY;
+                size_t at = 0;
+                for (size_t e = k; e <= history.size(); ++e) {
+                    double g = 1;
+                    for (size_t i = e - k; i < e; ++i) g *= 1 + history[i];
+                    if (g - 1 < worst) { worst = g - 1; at = e; }
+                }
+                j.obj().kv("days", static_cast<double>(k)).kv("from", D[at - k]).kv("to", D[at])
+                    .kv("return", worst).kv("pnl", worst * total).end('}');
+            }
+            j.end(']');
+            j.key("scenarios").arr(); // each holding moves by its shock, never below -100%
+            for (auto& k : in.shocks) {
+                double r = 0;
+                for (size_t a = 0; a < m; ++a) {
+                    double move = k.scope == "market" ? beta[a] * k.move
+                                : (k.scope == "sector" ? sec.at(hs[a].sym)->sector : hs[a].sym) == k.target ? k.move : 0;
+                    r += hs[a].value / total * std::max(move, -1.0);
+                }
+                j.obj().kv("scope", k.scope).kv("target", k.target).kv("move", k.move).kv("return", r).kv("pnl", r * total).end('}');
+            }
+            j.end(']').end('}');
+            j.end('}');
+        }
     }
 
     // Trades carry qty, price and fee; cash events carry only an amount. Absent fields are null.

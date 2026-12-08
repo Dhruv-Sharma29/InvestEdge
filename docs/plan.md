@@ -72,11 +72,11 @@ Legend: ✅ done · 🔶 partial · ⬜ not started
 - ✅ Analytics snapshots: exact input and output saved; verify re-runs the engine and lists any differences; input downloadable to re-run by hand
 - Input stays CSV sections rather than JSON: it is the documented, versioned contract, and a JSON parser would be the engine's first dependency
 
-### Phase 5: Portfolio lab (weeks 10–11) ⬜
-- ⬜ Covariance matrix
-- ⬜ Mean-variance optimization, efficient frontier, constraints
-- ⬜ Monte Carlo simulation (labeled as hypothetical, never a prediction)
-- ⬜ Historical and hypothetical stress tests
+### Phase 5: Portfolio lab (weeks 10–11) ✅
+- ✅ Covariance and correlation matrices (annualized, last year of daily returns)
+- ✅ Mean-variance optimization, efficient frontier, constraints (long only, per-holding cap); every frontier point checked optimal by its KKT conditions in the Python reference
+- ✅ Monte Carlo simulation (bootstrap of past days, seeded and replayed draw for draw by the reference; labeled as hypothetical, never a prediction)
+- ✅ Historical (worst 1, 5, 21-day runs) and hypothetical (market × beta, sector, symbol) stress tests
 
 ### Phase 6: AI and news (weeks 12–13) 🔶
 - 🔶 Holding-related news with attribution (headline match only; no scoring yet)

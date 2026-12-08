@@ -9,7 +9,7 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { runEngine } from './engine.ts'
-import { HttpError } from './http.ts'
+import { Checker, HttpError } from './http.ts'
 import { getCloses, lookupInstruments } from './market.ts'
 import type { Bar } from './market.ts'
 
@@ -17,7 +17,7 @@ export const DATA = path.join(import.meta.dirname, '../data')
 const BENCHMARK = process.env.BENCHMARK_SYMBOL || 'SPY'
 const BENCHMARK_LABEL = process.env.BENCHMARK_LABEL || 'S&P 500 (SPY)'
 // The engine contract this API speaks (see engine/src/engine.hpp). A different major is refused.
-export const CONTRACT = '1.0'
+export const CONTRACT = '1.1'
 const major = (v: unknown) => String(v).split('.')[0]
 
 export const readData = (name: string) => readFile(path.join(DATA, name), 'utf8').then((s) => s.trim())
@@ -55,11 +55,55 @@ export function rateOn(series: Bar[], date: string): number {
   return series[best].close
 }
 
+/** Portfolio lab settings (engine #lab and #shocks sections). */
+export interface Lab {
+  maxWeight: number
+  paths: number
+  horizonDays: number
+  seed: number
+  shocks: { scope: 'market' | 'sector' | 'symbol'; target: string; move: number }[]
+}
+
+/** Validates lab settings from a request body; omitted fields take their defaults. */
+export function labParams(body: unknown): Lab {
+  const b = (body ?? {}) as Record<string, unknown>
+  const c = new Checker()
+  const num = (field: string, fallback: number, lo: number, hi: number, whole = true) => {
+    const v = b[field] ?? fallback
+    c.check(typeof v === 'number' && v >= lo && v <= hi && (!whole || Number.isInteger(v)), field,
+      `Must be ${whole ? 'a whole number' : 'a number'} from ${lo} to ${hi}`)
+    return v as number
+  }
+  const lab: Lab = {
+    maxWeight: num('maxWeight', 0.4, 0.05, 1, false),
+    paths: num('paths', 2000, 100, 10000),
+    horizonDays: num('horizonDays', 252, 5, 1260),
+    seed: num('seed', 1, 0, 2 ** 31 - 1),
+    shocks: [],
+  }
+  const shocks = b.shocks ?? []
+  c.check(Array.isArray(shocks) && shocks.length <= 10, 'shocks', 'Must be a list of at most 10 scenarios')
+  if (Array.isArray(shocks)) {
+    shocks.slice(0, 10).forEach((raw, i) => {
+      const k = (raw ?? {}) as Record<string, unknown>
+      const target = k.scope === 'market' ? '' : k.target
+      const ok = ['market', 'sector', 'symbol'].includes(k.scope as string)
+        && typeof target === 'string' && target.length <= 60 && !/[,\r\n]/.test(target) // the engine reads CSV
+        && (k.scope === 'market' || target.length > 0)
+        && typeof k.move === 'number' && k.move > -1 && k.move <= 1
+      c.check(ok, `shocks[${i}]`, 'Needs a scope (market, sector or symbol), a target unless market, and a move above -1 and at most 1')
+      if (ok) lab.shocks.push({ scope: k.scope as Lab['shocks'][number]['scope'], target: target as string, move: k.move as number })
+    })
+  }
+  c.done()
+  return lab
+}
+
 /**
  * Runs the engine on a book. Returns the API response, plus the exact engine input and raw output
  * for snapshots.
  */
-export async function analyze(book: Book) {
+export async function analyze(book: Book, lab?: Lab) {
   const base = book.baseCurrency ?? 'USD'
   const all = [...book.symbols, BENCHMARK]
   const [known, meta] = await Promise.all([referenceSecurities(), lookupInstruments(all)])
@@ -104,7 +148,11 @@ export async function analyze(book: Book) {
       '#trades', 'date,symbol,side,qty,price,fee', ...trades,
       '#cash', 'date,type,symbol,amount', ...cash,
       '#benchmark', 'symbol', BENCHMARK,
-      '#prices', 'date,symbol,close', ...prices, '',
+      '#prices', 'date,symbol,close', ...prices,
+      ...(lab ? [
+        '#lab', 'name,value', `maxWeight,${lab.maxWeight}`, `paths,${lab.paths}`, `horizon,${lab.horizonDays}`, `seed,${lab.seed}`,
+        '#shocks', 'scope,target,move', ...lab.shocks.map((k) => `${k.scope},${k.target},${k.move}`),
+      ] : []), '',
     ].join('\n')
   const report = await runChecked(input)
   // The rate that valued today's holdings: the one on the last price date, not a newer FX close.

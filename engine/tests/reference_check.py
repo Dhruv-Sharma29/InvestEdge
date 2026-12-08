@@ -192,15 +192,138 @@ def main(inp, out):
         "benchmark.infoRatio": st.mean(active) * 252 / te,
     }
 
+    if "lab" in report:
+        held = {k: q * closes[k][last] for k, q in qty.items() if q > 1e-9}
+        sector = {sym: sec for sym, _, sec in s["securities"]}
+        expected.update(lab_expected(s, report["lab"], closes, dates, held, sector, value, bsym))
+
+    # Lab entries are many, so only their failures are printed. A bool is a property that held or not.
     failures = 0
     for key, want in expected.items():
-        group, name = key.split(".")
-        got = report[group][name]
-        ok = math.isclose(got, want, rel_tol=1e-9, abs_tol=1e-12)
+        if isinstance(want, bool):
+            ok, line = want, key
+        else:
+            got = report
+            for part in key.split("."):
+                got = got[int(part)] if isinstance(got, list) else got[part]
+            ok = math.isclose(got, want, rel_tol=1e-9, abs_tol=1e-12)
+            line = f"{key:<26} engine={got:<22.12g} reference={want:.12g}"
         failures += not ok
-        print(f"{'ok  ' if ok else 'FAIL'} {key:<26} engine={got:<22.12g} reference={want:.12g}")
+        if not ok or not key.startswith("lab."):
+            print(f"{'ok  ' if ok else 'FAIL'} {line}")
+    lab = sum(k.startswith("lab.") for k in expected)
+    if lab:
+        print(f"lab: {lab} values and optimality conditions checked (failures listed above)")
     print(f"{len(expected) - failures}/{len(expected)} metrics match")
     return 1 if failures else 0
+
+
+def splitmix64(seed):
+    state = seed
+    while True:
+        state = (state + 0x9E3779B97F4A7C15) & (2**64 - 1)
+        z = state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & (2**64 - 1)
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & (2**64 - 1)
+        yield z ^ (z >> 31)
+
+
+def lab_expected(s, lab, closes, dates, held, sector, total, bsym):
+    """Lab numbers recomputed, plus optimality (KKT) conditions for every optimized portfolio.
+
+    The engine's optimizer is iterative; instead of re-running one, each portfolio it returns is
+    checked to be optimal for its lambda: minimize w'Sw - lambda*mu'w, sum(w) = 1, 0 <= w <= cap.
+    At the optimum the gradient g = 2Sw - lambda*mu is equal (nu) on every weight strictly inside
+    the bounds, at least nu on weights at 0 and at most nu on weights at the cap.
+    """
+    params = {k: float(v) for k, v in s["lab"]}
+    cap = params.get("maxWeight", 0.4)
+    paths, horizon, seed = int(params.get("paths", 2000)), int(params.get("horizon", 252)), int(params.get("seed", 1))
+    syms = [a["symbol"] for a in lab["assets"]]
+    assert sorted(syms) == sorted(held), "lab assets are not the current holdings"
+    n, W = len(dates), min(252, len(dates) - 1)
+    rets = {k: [closes[k][i] / closes[k][i - 1] - 1 for i in range(n - W, n)] for k in syms + [bsym]}
+    mu = [st.mean(rets[k]) * 252 for k in syms]
+    S = [[st.covariance(rets[a], rets[b]) * 252 for b in syms] for a in syms]
+    invested = sum(held.values())
+    out = {"lab.days": W}
+    for i, k in enumerate(syms):
+        out[f"lab.assets.{i}.meanReturn"] = mu[i]
+        out[f"lab.assets.{i}.vol"] = math.sqrt(S[i][i])
+        out[f"lab.assets.{i}.beta"] = st.covariance(rets[k], rets[bsym]) / st.variance(rets[bsym])
+        out[f"lab.assets.{i}.weight"] = held[k] / invested
+        for j in range(len(syms)):
+            out[f"lab.correlation.{i}.{j}"] = st.correlation(rets[k], rets[syms[j]]) if i != j else 1.0
+
+    m = len(syms)
+    cur = [held[k] / invested for k in syms]
+    out["lab.current.return"] = sum(w * r for w, r in zip(cur, mu))
+    out["lab.current.vol"] = math.sqrt(sum(cur[i] * S[i][j] * cur[j] for i in range(m) for j in range(m)))
+
+    def optimal(p):
+        w, lam = p["weights"], p["lambda"]
+        if abs(sum(w) - 1) > 1e-9 or any(x < 0 or x > cap + 1e-12 for x in w):
+            return False
+        g = [2 * sum(S[i][j] * w[j] for j in range(m)) - lam * mu[i] for i in range(m)]
+        free = [g[i] for i in range(m) if 1e-9 < w[i] < cap - 1e-9]
+        floor = max([g[i] for i in range(m) if w[i] >= cap - 1e-9], default=-math.inf)
+        ceil = min([g[i] for i in range(m) if w[i] <= 1e-9], default=math.inf)
+        if free:
+            nu, tol = st.mean(free), 1e-7
+            return max(free) - min(free) < tol and floor <= nu + tol and ceil >= nu - tol
+        return floor <= ceil + 1e-7
+
+    front = lab["frontier"]
+    for i, p in enumerate(front):
+        out[f"lab.frontier.{i}.optimal"] = optimal(p)
+        out[f"lab.frontier.{i}.return"] = sum(w * r for w, r in zip(p["weights"], mu))
+    out["lab.frontier.0.lambda"] = 0.0
+    order, left, rmax = sorted(range(m), key=lambda i: -mu[i]), 1.0, 0.0
+    for i in order:
+        x = min(cap, left)
+        rmax, left = rmax + x * mu[i], left - x
+    out[f"lab.frontier.{len(front) - 1}.return"] = rmax  # highest return the cap allows
+    rising = all(a["return"] < b["return"] and a["vol"] <= b["vol"] + 1e-12 for a, b in zip(front, front[1:]))
+    out["lab.frontier.rising"] = rising
+    best = max(front, key=lambda p: p["sharpe"])
+    out["lab.maxSharpe.return"], out["lab.maxSharpe.vol"] = best["return"], best["vol"]
+    out["lab.minVariance.return"] = front[0]["return"]
+
+    # Monte Carlo replayed draw for draw: whole days resampled from the current mix's past returns.
+    weight = {k: v / total for k, v in held.items()}
+    daily = [sum(weight[k] * rets[k][t] for k in syms) for t in range(W)]
+    rng, v = splitmix64(seed), [total] * paths
+    bands = []
+
+    def record(day):
+        srt = sorted(v)
+        bands.append((day, [srt[int(p * (paths - 1))] for p in (0.05, 0.25, 0.5, 0.75, 0.95)]))
+
+    record(0)
+    for d in range(1, horizon + 1):
+        v = [x * (1 + daily[next(rng) % W]) for x in v]
+        if d % 5 == 0 or d == horizon:
+            record(d)
+    for i, (day, qs) in enumerate(bands):
+        out[f"lab.monteCarlo.bands.{i}.day"] = day
+        for name, q in zip(("p5", "p25", "p50", "p75", "p95"), qs):
+            out[f"lab.monteCarlo.bands.{i}.{name}"] = q
+    out["lab.monteCarlo.probLoss"] = sum(x < total for x in v) / paths
+
+    history = [sum(weight[k] * (closes[k][i] / closes[k][i - 1] - 1) for k in syms) for i in range(1, n)]
+    for i, k in enumerate((1, 5, 21)):
+        worst = min(math.prod(1 + r for r in history[e - k:e]) - 1 for e in range(k, len(history) + 1))
+        out[f"lab.stress.historical.{i}.return"] = worst
+        out[f"lab.stress.historical.{i}.pnl"] = worst * total
+    beta = {k: st.covariance(rets[k], rets[bsym]) / st.variance(rets[bsym]) for k in syms}
+    for i, (scope, target, move) in enumerate(s["shocks"]):
+        move = float(move)
+        hit = {k: beta[k] * move if scope == "market" else move if (sector[k] if scope == "sector" else k) == target else 0.0
+               for k in syms}
+        r = sum(weight[k] * max(hit[k], -1.0) for k in syms)
+        out[f"lab.stress.scenarios.{i}.return"] = r
+        out[f"lab.stress.scenarios.{i}.pnl"] = r * total
+    return out
 
 
 if __name__ == "__main__":

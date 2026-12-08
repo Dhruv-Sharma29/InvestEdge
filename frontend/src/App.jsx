@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AuthPage, PortfoliosPage, TransactionsView, SnapshotsView } from './account.jsx'
-import { Legend, LineChart, PairedBars, SegmentedBar, Sparkline } from './charts.jsx'
+import { Legend, LineChart, PairedBars, SegmentedBar, SLOTS, Sparkline } from './charts.jsx'
 import * as f from './format.js'
+import { Lab } from './lab.jsx'
 import { api, Card, Signed, Tile, TypePill } from './ui.jsx'
 
-// Validated categorical order (dark surface). Slots are assigned in this order, never cycled.
-const SLOTS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263']
 const C = { value: SLOTS[0], cost: '#9c9c9c', drawdown: '#eb6263', weight: SLOTS[0], risk: SLOTS[1], cash: '#5e5e5e' }
-const BASE_VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk']]
+const BASE_VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk'], ['lab', 'Lab']]
 const DEMO_VIEWS = [...BASE_VIEWS, ['news', 'News']]
 const PORTFOLIO_VIEWS = [...BASE_VIEWS, ['news', 'News'], ['transactions', 'Transactions'], ['snapshots', 'Snapshots']]
 const PAGES = { login: 'Sign in', register: 'Create account', portfolios: 'Portfolios' }
@@ -431,6 +430,7 @@ function Dashboard({ route, p, poll, onChanged, currency }) {
       {view === 'holdings' && <Holdings p={p} />}
       {view === 'activity' && <Activity p={p} />}
       {view === 'risk' && <Risk p={p} />}
+      {view === 'lab' && <Lab key={pid ?? 'demo'} url={pid ? `/api/v1/portfolios/${pid}/lab` : '/api/v1/demo/lab'} p={p} />}
     </>
   )
 }

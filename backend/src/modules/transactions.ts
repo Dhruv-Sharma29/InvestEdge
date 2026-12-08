@@ -4,7 +4,8 @@
 import { Router } from 'express'
 import type { Request, Response } from 'express'
 import type { PoolClient } from 'pg'
-import { analyze } from '../analytics.ts'
+import { analyze, labParams } from '../analytics.ts'
+import type { Lab } from '../analytics.ts'
 import { parseCsv, toCsv } from '../csv.ts'
 import { getNews, lookupInstruments } from '../market.ts'
 import { pool } from '../db.ts'
@@ -267,7 +268,7 @@ transactionsRouter.get('/transactions/export', async (_req, res) => {
 })
 
 /** Runs the engine on a portfolio's whole ledger; null when it has no transactions. */
-export async function analyzePortfolio(pid: number) {
+export async function analyzePortfolio(pid: number, lab?: Lab) {
   const { rows } = await pool.query(`SELECT ${COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY ${ENGINE_ORDER}`, [pid])
   const txs = rows.map(toJson)
   if (!txs.length) return null
@@ -279,12 +280,20 @@ export async function analyzePortfolio(pid: number) {
       .map((t) => `${t.date},${t.symbol},${t.type},${t.quantity},${t.price},${t.fee}`),
     cash: txs.filter((t) => t.type !== 'BUY' && t.type !== 'SELL')
       .map((t) => `${t.date},${t.type},${t.symbol ?? ''},${t.amount}`),
-  })
+  }, lab)
 }
 
 transactionsRouter.get('/analytics', async (_req, res) => {
   const run = await analyzePortfolio(pidOf(res))
   res.json(run ? run.response : { empty: true })
+})
+
+// Portfolio lab: frontier, Monte Carlo and stress tests on the current holdings.
+transactionsRouter.post('/lab', async (req, res) => {
+  const lab = labParams(req.body)
+  const run = await analyzePortfolio(pidOf(res), lab)
+  if (!run) throw new HttpError(400, 'Add transactions before using the lab')
+  res.json({ ...run.context, asOf: run.report.asOf, lab: run.report.lab })
 })
 
 // Headlines naming the companies still held, largest cost first.

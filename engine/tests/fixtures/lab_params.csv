@@ -1,0 +1,11 @@
+#lab
+name,value
+maxWeight,0.35
+paths,2000
+horizon,252
+seed,42
+#shocks
+scope,target,move
+market,,-0.2
+sector,Technology,-0.25
+symbol,NVDA,-0.3

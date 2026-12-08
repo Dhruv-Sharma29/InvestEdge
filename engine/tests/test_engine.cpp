@@ -201,7 +201,51 @@ static void moneyWeightedReturn() {
     assert(g > 100 && std::fabs(100 * (1 + g) + 100000 * std::pow(1 + g, 1.0 / 365) - 120000) < 1e-6);
 }
 
+// Lab building blocks against hand-worked answers.
+static void labMath() {
+    auto w = projectCappedSimplex({0.5, 0.2, -1}, 0.6); // tau = -0.2
+    assert(near(w[0], 0.6) && near(w[1], 0.4) && w[2] == 0);
+    // Uncorrelated assets: minimum variance weights are 1/var shares (0.2, 0.8) until a cap binds.
+    Matrix S{{0.04, 0}, {0, 0.01}};
+    std::vector<double> mu{0.1, 0.05};
+    assert(std::fabs(meanVariance(S, mu, 0, 1, {0.5, 0.5})[0] - 0.2) < 1e-10);
+    assert(std::fabs(meanVariance(S, mu, 0, 0.7, {0.5, 0.5})[0] - 0.3) < 1e-10);
+    // lambda = 1: equal gradients 0.08 w0 - 0.1 = 0.02 (1 - w0) - 0.05 give w0 = 0.7.
+    assert(std::fabs(meanVariance(S, mu, 1, 1, {0.5, 0.5})[0] - 0.7) < 1e-10);
+    auto f = efficientFrontier(S, mu, 1, 5);
+    assert(f.size() == 5 && near(f.front().ret, 0.06) && near(f.back().ret, 0.1)); // 0.2/0.8 mix up to all-in on the first
+    SplitMix64 rng{0};
+    assert(rng.next() == 0xE220A8397B1DCDAFULL); // published first output for seed 0
+    // Resampling a constant 1% day gives every path 1.01^h.
+    MonteCarlo mc = monteCarlo({0.01, 0.01}, 100, 50, 10, 7);
+    assert(mc.bands.size() == 3 && mc.bands[2].day == 10 && near(mc.bands[2].p5, 100 * std::pow(1.01, 10)));
+    assert(mc.probLoss == 0);
+}
+
+// The lab is opt-in, says why when it can't run, and moves each holding by beta in a market shock.
+static void labReport() {
+    assert(!has(run(BOOK), "\"lab\""));
+    assert(has(run(std::string(BOOK) + "#lab\nname,value\nseed,3\n"), "\"lab\":{\"reason\":\"The lab needs at least two holdings.\"}"));
+    bool threw = false;
+    try { run(std::string(BOOK) + "#lab\nname,value\npaths,0\n"); } catch (const std::runtime_error&) { threw = true; }
+    assert(threw);
+
+    std::string book = "#securities\nh\nAAA,A,Tech\nBBB,B,Energy\n#trades\nh\n2025-01-01,AAA,BUY,10,100\n2025-01-01,BBB,BUY,10,100\n#prices\nh\n";
+    for (int d = 1; d <= 30; ++d) {
+        std::string date = "2025-01-" + std::string(d < 10 ? "0" : "") + std::to_string(d);
+        book += date + ",AAA," + std::to_string(100 + d % 3) + "\n" + date + ",BBB," + std::to_string(100 + d % 5) + "\n";
+    }
+    assert(has(run(book + "#lab\nh\nmaxWeight,0.4\n"), "at least 50%"));
+    std::string out = run(book + "#lab\nh\nmaxWeight,0.5\n#shocks\nh\nmarket,,-0.2\nsector,Energy,-0.5\n");
+    auto after = [&](const std::string& s) { return out.substr(out.find(s)); };
+    assert(near(num(after("\"scope\":\"market\""), "return"), -0.2)); // no benchmark: beta 1, fully invested
+    double bbb = 10.0 * (100 + 30 % 5) / (10.0 * (100 + 30 % 3) + 10.0 * (100 + 30 % 5));
+    assert(near(num(after("\"scope\":\"sector\""), "return"), -0.5 * bbb));
+}
+
 int main() {
+    labMath();
+    labReport();
     feesAdjustBasisAndProceeds();
     cashEventsAndReturns();
     proceedsStayAsCash();

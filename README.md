@@ -37,6 +37,9 @@ dollar stock in a rupee portfolio is converted at each day's rate.
 | Rolling volatility | 20-day sliding window with an O(1) Welford update. A running sum of squares was tried first; a unit test caught it losing precision. |
 | Share of risk | Weight × beta to the portfolio, per holding. Shows which positions drive the swings (in the demo, NVDA is 15% of the value but ~32% of the risk). |
 | Top movers | Max- and min-heap over day change. |
+| Efficient frontier (Lab) | Long-only mean-variance optimization with a per-holding cap, solved by accelerated projected gradient. The Python reference doesn't re-run an optimizer: it proves each portfolio optimal from its KKT conditions. |
+| Monte Carlo (Lab) | Bootstrap of past days of the current mix from a seeded SplitMix64, replayed draw for draw by the reference. Labeled hypothetical. |
+| Stress tests (Lab) | Worst 1, 5 and 21-day runs in the history, plus market (× beta), sector and single-stock shocks. |
 
 ## Architecture
 
@@ -122,6 +125,7 @@ about 110 MB of RAM.
 - No stock splits yet, and dividends are entered by hand.
 - Twelve Data's free plan prices US listings only (Indian exchanges need its paid plan) and allows 8 requests a minute: a portfolio with more than 8 new symbols fills in over a couple of minutes, with a message saying so. After that, only new bars are fetched.
 - No sector data on the free plan beyond the built-in list.
+- The lab assumes the last year of returns is representative; its optimized mixes and simulations describe that history and say nothing certain about the future.
 - Not investment advice. Built for learning portfolio math and full-stack design.
 
 ## License
