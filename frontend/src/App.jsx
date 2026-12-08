@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AuthPage, PortfoliosPage, TransactionsView, SnapshotsView } from './account.jsx'
 import { Legend, LineChart, PairedBars, SegmentedBar, SLOTS, Sparkline } from './charts.jsx'
 import * as f from './format.js'
+import { Ask } from './ask.jsx'
 import { Lab } from './lab.jsx'
 import { api, Card, Signed, Tile, TypePill } from './ui.jsx'
 
 const C = { value: SLOTS[0], cost: '#9c9c9c', drawdown: '#eb6263', weight: SLOTS[0], risk: SLOTS[1], cash: '#5e5e5e' }
-const BASE_VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk'], ['lab', 'Lab']]
+const BASE_VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk'], ['lab', 'Lab'], ['ask', 'Ask']]
 const DEMO_VIEWS = [...BASE_VIEWS, ['news', 'News']]
 const PORTFOLIO_VIEWS = [...BASE_VIEWS, ['news', 'News'], ['transactions', 'Transactions'], ['snapshots', 'Snapshots']]
 const PAGES = { login: 'Sign in', register: 'Create account', portfolios: 'Portfolios' }
@@ -390,12 +391,14 @@ function News({ url }) {
     )
   }
   return (
-    <Card title="News" aside={<span className="muted small">via NewsAPI</span>}>
+    <Card title="News" aside={<span className="muted small">via NewsAPI · ranked by position size and recency</span>}>
       <ul className="news">
         {data.articles.map((a) => (
           <li key={a.url}>
             <a href={a.url} target="_blank" rel="noreferrer noopener">{a.title}</a>
-            <div className="muted small">{a.source} · {f.date(a.publishedAt)}</div>
+            <div className="muted small">
+              {a.about.join(', ')} · {a.source}{a.alsoIn.length > 0 && ` (also ${a.alsoIn.join(', ')})`} · {f.date(a.publishedAt)}
+            </div>
             {a.summary && <p className="small">{a.summary}</p>}
           </li>
         ))}
@@ -410,6 +413,7 @@ function Dashboard({ route, p, poll, onChanged, currency }) {
   const { view, pid } = route
   if (view === 'transactions') return <TransactionsView pid={pid} currency={currency} onChanged={onChanged} />
   if (view === 'snapshots') return <SnapshotsView pid={pid} />
+  if (view === 'ask') return <Ask key={pid ?? 'demo'} url={pid ? `/api/v1/portfolios/${pid}/ask` : '/api/v1/demo/ask'} />
   if (view === 'news') return <News url={pid ? `/api/v1/portfolios/${pid}/news` : '/api/v1/demo/news'} />
   if (!p) return null
   if (p.empty) {

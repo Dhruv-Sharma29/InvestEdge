@@ -243,3 +243,6 @@ td.wrap { white-space: normal; }
   .switcher, .account { padding: 0; }
   .account { grid-auto-flow: column; align-items: center; }
 }
+
+.suggestions { margin-top: 10px; }
+.answer { white-space: pre-wrap; line-height: 1.55; margin: 0 0 10px; max-width: 75ch; }

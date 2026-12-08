@@ -6,6 +6,7 @@ import type { Request, Response } from 'express'
 import type { PoolClient } from 'pg'
 import { analyze, labParams } from '../analytics.ts'
 import type { Lab } from '../analytics.ts'
+import { askQuestion, ASK_LAB, readQuestion } from '../ask.ts'
 import { parseCsv, toCsv } from '../csv.ts'
 import { getNews, lookupInstruments } from '../market.ts'
 import { pool } from '../db.ts'
@@ -296,15 +297,28 @@ transactionsRouter.post('/lab', async (req, res) => {
   res.json({ ...run.context, asOf: run.report.asOf, lab: run.report.lab })
 })
 
-// Headlines naming the companies still held, largest cost first.
+// Ask InvestEdge: a question about this portfolio, answered from its engine numbers only.
+transactionsRouter.post('/ask', async (req, res) => {
+  const question = readQuestion(req.body)
+  const run = await analyzePortfolio(pidOf(res), ASK_LAB)
+  if (!run) throw new HttpError(400, 'Add transactions before asking a question')
+  res.json(await askQuestion(run.response, question))
+})
+
+// Headlines about the companies still held, weighted by each one's share of the net cost.
 transactionsRouter.get('/news', async (_req, res) => {
   const { rows } = await pool.query(
-    `SELECT symbol FROM transactions WHERE portfolio_id = $1 AND type IN ('BUY', 'SELL') GROUP BY symbol
+    `SELECT symbol, sum(CASE type WHEN 'BUY' THEN quantity * price ELSE -quantity * price END)::float8 AS cost
+     FROM transactions WHERE portfolio_id = $1 AND type IN ('BUY', 'SELL') GROUP BY symbol
      HAVING sum(CASE type WHEN 'BUY' THEN quantity ELSE -quantity END) > 0
-     ORDER BY sum(CASE type WHEN 'BUY' THEN quantity * price ELSE -quantity * price END) DESC`, [pidOf(res)])
+     ORDER BY cost DESC`, [pidOf(res)])
   const meta = await lookupInstruments(rows.map((r) => r.symbol))
+  // ponytail: cost, not market value, and summed across currencies; close enough to rank headlines.
+  const total = rows.reduce((t, r) => t + Math.max(r.cost, 0), 0) || 1
   try {
-    res.json(await getNews(rows.map((r) => meta.get(r.symbol)?.name ?? r.symbol)))
+    res.json(await getNews(rows.map((r) => ({
+      symbol: r.symbol, name: meta.get(r.symbol)?.name ?? r.symbol, weight: Math.max(r.cost, 0) / total,
+    }))))
   } catch (e) {
     throw new HttpError(502, (e as Error).message)
   }

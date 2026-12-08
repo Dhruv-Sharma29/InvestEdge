@@ -35,7 +35,7 @@ dollar stock in a rupee portfolio is converted at each day's rate.
 | VaR and Expected Shortfall (95%) | Historical: the 5th-percentile daily return, and the average of the returns at or below it. |
 | Benchmark (S&P 500 via SPY) | Beta, Jensen's alpha, correlation, tracking error and information ratio, with both return series rebased to the selected range. |
 | Rolling volatility | 20-day sliding window with an O(1) Welford update. A running sum of squares was tried first; a unit test caught it losing precision. |
-| Share of risk | Weight × beta to the portfolio, per holding. Shows which positions drive the swings (in the demo, NVDA is 15% of the value but ~32% of the risk). |
+| Share of risk | Weight × beta to the portfolio, per holding. Shows which positions drive the swings (in the demo, NVDA is about 13% of the value but about 30% of the risk). |
 | Top movers | Max- and min-heap over day change. |
 | Efficient frontier (Lab) | Long-only mean-variance optimization with a per-holding cap, solved by accelerated projected gradient. The Python reference doesn't re-run an optimizer: it proves each portfolio optimal from its KKT conditions. |
 | Monte Carlo (Lab) | Bootstrap of past days of the current mix from a seeded SplitMix64, replayed draw for draw by the reference. Labeled hypothetical. |
@@ -112,6 +112,16 @@ Copy `backend/.env.example` to `backend/.env` and set `TWELVEDATA_API_KEY`
 for real daily closes, and `NEWSAPI_KEY` for headlines. With no news key, the
 News page stays empty rather than showing invented headlines.
 
+`GEMINI_API_KEY` (free, from Google AI Studio) turns on Ask InvestEdge. It answers
+from a fact sheet of the engine's numbers for the portfolio you own, in one
+request per question, and every number in an answer is checked against that
+sheet; any that isn't there is flagged under the answer. On the free tier Google
+may use what is sent to improve its products, and its page says so.
+`npm run eval:ask` (in `backend`) asks the demo book 8 fixed questions and
+fails on any unverified number, a missing figure, a trade recommendation or a
+simulation presented as a prediction (8/8 on `gemini-3.5-flash-lite`). The free
+models are sometimes overloaded; a busy first model gets one retry on a second.
+
 ## Deploy
 
 [docs/deployment.md](docs/deployment.md) walks through running it on a free
@@ -126,6 +136,7 @@ about 110 MB of RAM.
 - Twelve Data's free plan prices US listings only (Indian exchanges need its paid plan) and allows 8 requests a minute: a portfolio with more than 8 new symbols fills in over a couple of minutes, with a message saying so. After that, only new bars are fetched.
 - No sector data on the free plan beyond the built-in list.
 - The lab assumes the last year of returns is representative; its optimized mixes and simulations describe that history and say nothing certain about the future.
+- Ask InvestEdge's number check catches figures that aren't in the engine output, not a wrong explanation built from the right figures.
 - Not investment advice. Built for learning portfolio math and full-stack design.
 
 ## License

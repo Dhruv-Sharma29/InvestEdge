@@ -1,18 +1,30 @@
 // Public demo: the sample book in backend/data, analyzed by the engine. No account needed,
 // so anyone can try the dashboard without registering.
 import { Router } from 'express'
-import { analyze, labParams, readData } from '../analytics.ts'
+import { analyze, historyStart, labParams, rateOn, readData } from '../analytics.ts'
 import type { Lab } from '../analytics.ts'
+import { askQuestion, ASK_LAB, readQuestion } from '../ask.ts'
 import { HttpError } from '../http.ts'
-import { getNews } from '../market.ts'
+import { getCloses, getNews } from '../market.ts'
 
 const rows = (csv: string) => csv.split('\n').slice(1).filter(Boolean)
 
 export const demoRouter = Router()
 
-async function analyzeDemo(lab?: Lab) {
+// The sample trades carry no price: each fills at that day's close, so the book fits whatever prices
+// are in use (live or simulated) and no gain or loss appears from a fill far from the market.
+export async function analyzeDemo(lab?: Lab) {
   const [securities, trades, cash] = await Promise.all(['securities.csv', 'trades.csv', 'cash.csv'].map(readData))
-  return analyze({ symbols: rows(securities).map((r) => r.split(',')[0]), trades: rows(trades), cash: rows(cash) }, lab)
+  const symbols = rows(securities).map((r) => r.split(',')[0])
+  const book = rows(trades).map((r) => r.split(',')) // date,symbol,side,qty
+  // Same range analyze asks for, so this is served from the cache it uses.
+  const { closes } = await getCloses(symbols, historyStart([...rows(trades), ...rows(cash)]))
+  const series = (s: string) => closes.filter((c) => c.symbol === s).sort((a, b) => (a.date < b.date ? -1 : 1))
+  return analyze({
+    symbols,
+    trades: book.map(([d, s, side, q]) => `${d},${s},${side},${q},${rateOn(series(s), d)},0`),
+    cash: rows(cash),
+  }, lab)
 }
 
 demoRouter.get('/portfolio', async (_req, res) => {
@@ -25,10 +37,16 @@ demoRouter.post('/lab', async (req, res) => {
   res.json({ ...run.context, asOf: run.report.asOf, lab: run.report.lab })
 })
 
+// ponytail: public, so anyone spends the owner's free Gemini quota; ASK_CALLS_PER_MINUTE caps it per process.
+demoRouter.post('/ask', async (req, res) => {
+  const question = readQuestion(req.body)
+  res.json(await askQuestion((await analyzeDemo(ASK_LAB)).response, question))
+})
+
 demoRouter.get('/news', async (_req, res) => {
-  const names = rows(await readData('securities.csv')).map((r) => r.split(',')[1])
+  const held = rows(await readData('securities.csv')).map((r) => r.split(','))
   try {
-    res.json(await getNews(names))
+    res.json(await getNews(held.map(([symbol, name]) => ({ symbol, name, weight: 1 / held.length }))))
   } catch (e) {
     throw new HttpError(502, (e as Error).message)
   }

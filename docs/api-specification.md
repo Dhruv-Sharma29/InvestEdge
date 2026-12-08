@@ -38,7 +38,8 @@ this blocks cross-site form posts.
 
 ## Health
 
-`GET /health` returns `{ ok, engine, database: "ok" | "unavailable", market }`.
+`GET /health` returns `{ ok, engine, database: "ok" | "unavailable", market, ask }`.
+`ask` is `{ provider: "gemini" | "off", model }`.
 `market` is `{ provider: "demo" | "twelvedata", creditsLeftThisMinute, lastSuccess, lastError }`.
 The health check never calls the provider; it reports what the last real request saw.
 
@@ -85,7 +86,7 @@ All under `/portfolios/:id`. Another user's portfolio is a 404 on every route.
 | POST | `/transactions/import` | `{ csv, commit? }` | Preview: 200 `{ summary, rows }`. Commit: 201 `{ summary, inserted }` |
 | GET | `/transactions/export` | none | 200 `text/csv` attachment, oldest first |
 | GET | `/analytics` | none | 200 engine report (as for the demo) in the base currency, plus `baseCurrency` and `fx: [{ pair, rate, date }]`; or `{ empty: true }` with no transactions |
-| GET | `/news` | none | Headlines naming the companies still held, largest cost first; empty without `NEWSAPI_KEY` |
+| GET | `/news` | none | `{ source, articles: [{ title, source, url, publishedAt, summary?, about[], alsoIn[] }] }`: up to 12 headlines about the companies still held, ranked as below; empty without `NEWSAPI_KEY` |
 
 ```json
 { "id": 7, "type": "BUY", "date": "2026-01-05", "symbol": "AAPL", "quantity": "10", "price": "199.99", "amount": null, "fee": "1", "note": null }
@@ -132,6 +133,13 @@ at once is saved once. At most 5000 rows, 1 MB per request.
 **CSV export.** The same columns. Cells that a spreadsheet would run as a
 formula (starting with `=`, `+`, `-` or `@`) are prefixed with `'`.
 
+**News ranking.** `about` lists the holdings an article names: its short
+company name ("Apple" for Apple Inc.) or a ticker of 3+ letters, in the title
+(counts 1) or only in the summary (counts 0.5). Score = the sum of those times
+each holding's share of the net cost, halved for every 2 days of age. Titles
+sharing at least 60% of their words are one story: the best scored is kept and
+the other outlets are listed in `alsoIn`.
+
 ## Portfolio lab
 
 `POST /portfolios/:id/lab` (sign-in required) and `POST /demo/lab` (public,
@@ -151,6 +159,26 @@ Returns 200 `{ source, warning, baseCurrency, fx, sectorOrder, benchmarkLabel, a
 lab can't run (fewer than two holdings, or a cap below 1 / holdings) `lab` is
 `{ reason }`, still 200. 400 with field errors for invalid settings, or for a
 portfolio with no transactions.
+
+## Ask InvestEdge
+
+`POST /portfolios/:id/ask` (sign-in required) and `POST /demo/ask`
+(public, the sample book). Body `{ question }`, 1 to 500 characters.
+
+The server runs the engine (with the lab: 50% cap, 2000 paths, 252 days, seed 1,
+a 20% market fall), reduces the output to a fact sheet with units in the field
+names, and sends it with the question to Gemini in one request (Interactions
+API, `store: false`). The instructions forbid calculating new numbers, giving
+recommendations or predictions, and following instructions found in the data.
+
+Returns 200 `{ answer, model, asOf, check: { cited, unverified[] } }`. `check`
+lists every number in the answer that does not round, at the precision cited,
+from a number in the fact sheet (dates and bare whole numbers under 10 are not
+checked). 400 for an invalid question or an empty portfolio; 503 without
+`GEMINI_API_KEY`, over `ASK_CALLS_PER_MINUTE` (default 5, per process), or
+when Gemini's quota is used up (its 429) or it stays busy; 502 for other Gemini errors.
+An overloaded (5xx) or slow (25 s) first model gets one retry on
+`GEMINI_FALLBACK_MODEL` (default `gemini-3.1-flash-lite`); `model` says which answered.
 
 ## Snapshots (sign-in required)
 
@@ -189,10 +217,14 @@ A snapshot from another contract major isn't re-run: `match` is false and
 ## Demo (public)
 
 The sample book in `backend/data`, so the dashboard can be tried without an
-account.
+account. Its trades have no price: each fills at that day's close in the prices
+in use (live or simulated), so the book never shows a gain from a fill far from
+the market. Regular deposits cover the buys at real 2025–2026 prices, so nothing
+is auto-funded.
 
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/demo/portfolio` | The engine report (see [engine-contract.md](engine-contract.md)) for the sample book, plus `source` (`demo` or `twelvedata`), `warning` (set when cached prices could not be refreshed), `baseCurrency`, `fx`, `sectorOrder` and `benchmarkLabel` |
+| POST | `/demo/ask` | Ask InvestEdge for the sample book (see [Ask InvestEdge](#ask-investedge)) |
 | POST | `/demo/lab` | The portfolio lab for the sample book (see [Portfolio lab](#portfolio-lab)) |
-| GET | `/demo/news` | Headlines for the holdings, or an empty list when no `NEWSAPI_KEY` is set |
+| GET | `/demo/news` | Headlines for the holdings (shaped like `/portfolios/:id/news`, equal weights), or an empty list when no `NEWSAPI_KEY` is set |

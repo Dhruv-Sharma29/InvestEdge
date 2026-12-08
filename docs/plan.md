@@ -78,11 +78,11 @@ Legend: ✅ done · 🔶 partial · ⬜ not started
 - ✅ Monte Carlo simulation (bootstrap of past days, seeded and replayed draw for draw by the reference; labeled as hypothetical, never a prediction)
 - ✅ Historical (worst 1, 5, 21-day runs) and hypothetical (market × beta, sector, symbol) stress tests
 
-### Phase 6: AI and news (weeks 12–13) 🔶
-- 🔶 Holding-related news with attribution (headline match only; no scoring yet)
-- ⬜ Question-answering backend (Ask InvestEdge) with authorized tools that read engine output
-- ⬜ Evaluation set: every number cited must match the engine
-- ⬜ News relevance scoring and deduplication
+### Phase 6: AI and news (weeks 12–13) ✅
+- ✅ Holding-related news with attribution: each headline lists the holdings it names
+- ✅ Question-answering backend (Ask InvestEdge) reading engine output for the owner's portfolio only (Gemini free tier). One request per question with a server-built fact sheet instead of a tool-calling loop, which would spend 2–4 of the free tier's few daily requests
+- ✅ Evaluation set: every number cited must match the engine (checked on every answer; `npm run eval:ask` runs 8 fixed questions against the real model: 8/8 on 2026-12-08 with `gemini-3.5-flash-lite`)
+- ✅ News relevance scoring (position size × title or summary mention × recency) and deduplication (title word overlap, other outlets kept)
 
 ### Phase 7: Security and deployment (weeks 14–15) 🔶
 - ✅ Production Docker image, Compose stack and Caddy HTTPS with security headers, sized for a free Google Cloud e2-micro ([deployment.md](deployment.md)); CI builds the image

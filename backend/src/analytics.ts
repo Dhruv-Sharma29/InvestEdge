@@ -45,6 +45,12 @@ const MINOR_UNITS: Record<string, string> = { GBp: 'GBP', GBX: 'GBP', ZAc: 'ZAR'
 
 const isoDaysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)
 
+/** First price date analyze asks for: the earliest row's date, but at least a year back, so the risk numbers have data. */
+export function historyStart(rows: string[]) {
+  const first = rows.map((r) => r.slice(0, 10)).sort()[0]
+  return first && first < isoDaysAgo(365) ? first : isoDaysAgo(365)
+}
+
 /** Rate on `date` from a series sorted by date: the last close on or before it, else the first. */
 export function rateOn(series: Bar[], date: string): number {
   let lo = 0, hi = series.length - 1, best = 0
@@ -112,10 +118,7 @@ export async function analyze(book: Book, lab?: Lab) {
   const scaleOf = (s: string) => (MINOR_UNITS[quoted(s)] ? 0.01 : 1)
   const pairs = [...new Set(all.map(currencyOf).filter((c) => c !== base))].map((c) => `${c}/${base}`)
 
-  // At least a year of prices, so the risk numbers have something to work with.
-  const dates = [...book.trades, ...book.cash].map((r) => r.slice(0, 10)).sort()
-  const from = dates[0] && dates[0] < isoDaysAgo(365) ? dates[0] : isoDaysAgo(365)
-  const { source, warning, closes } = await getCloses([...all, ...pairs], from)
+  const { source, warning, closes } = await getCloses([...all, ...pairs], historyStart([...book.trades, ...book.cash]))
 
   const fx = new Map<string, Bar[]>(pairs.map((p) => [p, closes.filter((c) => c.symbol === p)]))
   const rate = (symbol: string, date: string) => {

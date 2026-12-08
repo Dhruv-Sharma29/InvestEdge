@@ -4,8 +4,9 @@ Shares no code with the C++ engine. Re-derives the portfolio, cash ledger includ
 and fails if any metric differs by more than 1e-9 (relative).
 
 Usage: python3 reference_check.py <engine-input.csv> <engine-output.json>
-The fixture tests/fixtures/sample_input.csv is the demo book with simulated prices
-frozen at 2026-12-07 (backend/src/market.ts demoCloses), so the check is reproducible.
+The fixture tests/fixtures/sample_input.csv is an earlier version of the demo book, with simulated
+prices frozen at 2026-12-07 (backend/src/market.ts demoCloses) so the check is reproducible. Its
+trades fill away from the close, which exercises the fill-vs-close part of the daily return.
 """
 import json
 import math

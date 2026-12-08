@@ -43,7 +43,7 @@ export function Lab({ url, p }) {
       setBusy(false)
     }
   }
-  useEffect(() => { run() }, []) // eslint-disable-line react-hooks/exhaustive-deps -- first run with the defaults
+  useEffect(() => { run() }, []) // first run with the defaults
 
   const fieldError = (key) => {
     const d = err?.details ?? {}

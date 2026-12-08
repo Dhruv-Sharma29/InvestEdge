@@ -329,30 +329,72 @@ export const shortName = (name: string) => {
 
 const newsCache = new Map<string, { at: number; value: unknown }>()
 
-export async function getNews(names: string[]) {
+export interface Article { title: string; source?: string; url: string; publishedAt: string; summary?: string }
+export interface Holding { symbol: string; name: string; weight: number }
+
+const words = (s: string) => new Set(s.toLowerCase().replace(/ [-|] [^-|]+$/, '').match(/[a-z0-9]+/g) ?? [])
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * Orders headlines by how much they matter to this portfolio and merges near-duplicates.
+ * An article is about a holding when its short name (or a ticker of 3+ letters) appears in the title
+ * (counts 1) or only in the summary (0.5). Score = sum of those x the holding's weight, halved for
+ * every 2 days of age. Two titles sharing 60% of their words (Jaccard) are one story: the best
+ * scored stays, the other outlets go in alsoIn.
+ */
+export function rankNews(articles: Article[], holdings: Holding[], now = Date.now()) {
+  const patterns = holdings.map((h) => ({
+    symbol: h.symbol, weight: h.weight,
+    name: new RegExp(`\\b${escape(shortName(h.name))}\\b`, 'i'),
+    ticker: h.symbol.length >= 3 ? new RegExp(`\\b${escape(h.symbol)}\\b`) : null,
+  }))
+  const scored = articles.map((a) => {
+    let match = 0
+    const about: string[] = []
+    for (const p of patterns) {
+      const hit = (t = '') => p.name.test(t) || !!p.ticker?.test(t)
+      const m = hit(a.title) ? 1 : hit(a.summary) ? 0.5 : 0
+      if (m) { about.push(p.symbol); match += m * p.weight }
+    }
+    const ageDays = Math.max(0, (now - Date.parse(a.publishedAt)) / 86_400_000)
+    return { ...a, about, alsoIn: [] as string[], score: match * 0.5 ** (ageDays / 2), w: words(a.title) }
+  }).filter((a) => a.about.length).sort((a, b) => b.score - a.score)
+
+  const kept: typeof scored = []
+  for (const a of scored) {
+    const same = kept.find((k) => {
+      const shared = [...a.w].filter((x) => k.w.has(x)).length
+      return shared / (a.w.size + k.w.size - shared) >= 0.6
+    })
+    if (!same) kept.push(a)
+    else if (a.source && a.source !== same.source && !same.alsoIn.includes(a.source)) same.alsoIn.push(a.source)
+  }
+  return kept.map(({ w: _w, score: _s, ...a }) => a)
+}
+
+/** Recent headlines about the holdings (largest first), ranked by rankNews. */
+export async function getNews(holdings: Holding[]) {
   const key = process.env.NEWSAPI_KEY
-  if (!key || !names.length) return { source: key ? 'newsapi' : 'demo', articles: [] }
-  const cacheKey = names.join('|')
+  if (!key || !holdings.length) return { source: key ? 'newsapi' : 'demo', articles: [] }
+  const cacheKey = holdings.map((h) => `${h.symbol}:${h.weight.toFixed(3)}`).join('|')
   const hit = newsCache.get(cacheKey)
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value
   const url = new URL('https://newsapi.org/v2/everything')
   url.search = new URLSearchParams({
     // NewsAPI caps q at 500 characters; the first names are the largest holdings.
-    q: names.map((n) => `"${shortName(n)}"`).join(' OR ').slice(0, 500).replace(/ OR "[^"]*$/, ''),
-    searchIn: 'title', language: 'en', sortBy: 'publishedAt', pageSize: '12',
+    q: holdings.map((h) => `"${shortName(h.name)}"`).join(' OR ').slice(0, 500).replace(/ OR "[^"]*$/, ''),
+    searchIn: 'title', language: 'en', sortBy: 'publishedAt', pageSize: '40',
   }).toString()
   const res = await fetch(url, { headers: { 'X-Api-Key': key }, signal: AbortSignal.timeout(10_000) })
   const body = await res.json()
   if (body.status !== 'ok') throw new Error(`NewsAPI: ${body.message ?? res.status}`)
-  const value = {
-    source: 'newsapi',
-    articles: (body.articles as Record<string, string & { name?: string }>[])
-      .filter((a) => a.title && mostlyLatin(a.title)) // the API's language filter lets some through
-      .map((a) => ({
-        title: decode(a.title), source: (a.source as unknown as { name?: string })?.name, url: a.url,
-        publishedAt: a.publishedAt, summary: a.description && decode(a.description),
-      })),
-  }
+  const raw = (body.articles as Record<string, string & { name?: string }>[])
+    .filter((a) => a.title && mostlyLatin(a.title)) // the API's language filter lets some through
+    .map((a) => ({
+      title: decode(a.title), source: (a.source as unknown as { name?: string })?.name, url: a.url,
+      publishedAt: a.publishedAt, summary: a.description ? decode(a.description) : undefined,
+    }))
+  const value = { source: 'newsapi', articles: rankNews(raw, holdings).slice(0, 12) }
   if (newsCache.size > 200) newsCache.clear()
   newsCache.set(cacheKey, { at: Date.now(), value })
   return value
