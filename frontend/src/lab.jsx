@@ -1,17 +1,18 @@
 // Portfolio lab: efficient frontier, Monte Carlo and stress tests, all computed by the engine from past
 // daily returns. It illustrates that history; it is never a forecast or a recommendation.
 import { useEffect, useState } from 'react'
-import { Legend, LineChart, Scatter, SLOTS } from './charts.jsx'
+import { GRAPHITE, Legend, LineChart, Scatter, SLOTS } from './charts.jsx'
 import * as f from './format.js'
 import { api, Card, Field, Signed, Tile } from './ui.jsx'
 
-const MARKS = [['current', 'Current mix', SLOTS[1]], ['minVariance', 'Minimum variance', SLOTS[2]], ['maxSharpe', 'Best Sharpe', SLOTS[3]]]
+// Scatter marks share the plot, so they take the first three slots: the only ones that pass the all-pairs check.
+const MARKS = [['current', 'Current mix', SLOTS[0]], ['minVariance', 'Minimum variance', SLOTS[1]], ['maxSharpe', 'Best Sharpe', SLOTS[2]]]
 const BANDS = [
-  { key: 'p95', label: '95th percentile', color: '#9c9c9c', width: 1 },
+  { key: 'p95', label: '95th percentile', color: GRAPHITE, width: 1 },
   { key: 'p75', label: '75th', color: SLOTS[0], width: 1 },
   { key: 'p50', label: 'Median', color: SLOTS[0], width: 2.5 },
   { key: 'p25', label: '25th', color: SLOTS[0], width: 1 },
-  { key: 'p5', label: '5th percentile', color: '#9c9c9c', width: 1 },
+  { key: 'p5', label: '5th percentile', color: GRAPHITE, width: 1 },
 ]
 
 export function Lab({ url, p }) {
@@ -104,7 +105,7 @@ function LabResults({ lab: L }) {
         ))}
       </div>
 
-      <Card title="Efficient frontier" aside={<Legend kind="rect" items={MARKS.map(([, label, color]) => ({ label, color }))} />}>
+      <Card title="Efficient frontier" aside={<Legend kind="rect" items={[{ label: 'Frontier', color: GRAPHITE, kind: 'line' }, ...MARKS.map(([, label, color]) => ({ label, color }))]} />}>
         <Scatter height={280} label="Efficient frontier: annualized return against volatility"
           line={L.frontier.map((q) => ({ x: q.vol, y: q.return }))}
           marks={MARKS.map(([key, label, color]) => ({ label, color, x: L[key].vol, y: L[key].return }))}
@@ -134,7 +135,8 @@ function LabResults({ lab: L }) {
         </div>
       </Card>
 
-      <Card title={`Monte Carlo: ${L.monteCarlo.paths.toLocaleString()} paths over ${L.monteCarlo.horizon} trading days`}>
+      <Card title={`Monte Carlo: ${L.monteCarlo.paths.toLocaleString()} paths over ${L.monteCarlo.horizon} trading days`}
+        aside={<Legend items={[{ label: 'Median', color: SLOTS[0], width: 3 }, { label: '25th to 75th', color: SLOTS[0], width: 1 }, { label: '5th and 95th', color: GRAPHITE }]} />}>
         <div className="tiles tiles-3">
           <Tile label="Median outcome" value={f.money0(end.p50)} sub={`Starting from ${f.money0(L.monteCarlo.start)}`} />
           <Tile label="Bad case (5th percentile)" value={f.money0(end.p5)} sub="1 path in 20 ends lower" />
@@ -183,7 +185,7 @@ function LabResults({ lab: L }) {
                 <tr key={a.symbol}>
                   <th scope="row">{a.symbol}</th>
                   {L.correlation[i].map((c, j) => (
-                    <td key={j} className="r num" style={{ background: `rgba(51, 140, 237, ${Math.max(c, 0) * 0.45})` }}>{c.toFixed(2)}</td>
+                    <td key={j} className="r num" style={{ background: `rgba(39, 71, 168, ${Math.max(c, 0) * 0.3})` }}>{c.toFixed(2)}</td>
                   ))}
                 </tr>
               ))}

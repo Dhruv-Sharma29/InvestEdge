@@ -2,8 +2,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { dateShort, monthLabel } from './format.js'
 
-// Validated categorical order (dark surface). Slots are assigned in this order, never cycled.
-export const SLOTS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263']
+// Validated categorical order on the white sheet (dataviz validator, light mode, adjacent pairs).
+// Slot 1 is the ink-blue accent. Slots are assigned in this order, never cycled.
+export const SLOTS = ['#2747a8', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
+export const GRAPHITE = '#8a94a6' // neutral comparison line: benchmark, contributions, outer percentiles
+
+// White text on dark fills, ink on light ones (relative luminance of a #rrggbb color).
+const onFill = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.25 ? '#1b2a4a' : '#fff'
+}
 
 function useWidth() {
   const ref = useRef(null)
@@ -30,14 +38,15 @@ function niceTicks(lo, hi, count = 4) {
 
 /**
  * Line / area chart with a snapping crosshair. Arrow keys move the crosshair when focused.
- * series: [{ key, label, color, area?, width? }]. The x axis is data[].date unless xKey and xFormat say otherwise.
+ * series: [{ key, label, color, area?, width?, dash? }]. The x axis is data[].date unless xKey and xFormat say otherwise.
+ * gap: shade between the first two series. end: { value, sub } labels the first series' last point.
  */
-export function LineChart({ data, series, height = 260, yFormat, tipFormat = yFormat, zeroBased = false, label, xKey = 'date', xFormat }) {
+export function LineChart({ data, series, height = 260, yFormat, tipFormat = yFormat, zeroBased = false, label, xKey = 'date', xFormat, gap, end }) {
   const [ref, width] = useWidth()
   const [hover, setHover] = useState(null)
   useEffect(() => setHover(null), [data])
 
-  const pad = { t: 12, r: 12, b: 28, l: 64 }
+  const pad = { t: 12, r: end ? 128 : 12, b: 28, l: 64 }
   const w = Math.max(width - pad.l - pad.r, 10)
   const h = height - pad.t - pad.b
   const n = data.length
@@ -91,15 +100,28 @@ export function LineChart({ data, series, height = 260, yFormat, tipFormat = yFo
             <text key={i} className="tick" x={x(i)} y={height - 8}
               textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}>{xFmt(data[i][xKey])}</text>
           ))}
+          {gap && series.length > 1 && (
+            <path fill={series[0].color} opacity={0.1} d={
+              data.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[series[0].key]).toFixed(1)}`).join('') +
+              data.map((p, i) => `L${x(i).toFixed(1)},${y(p[series[1].key]).toFixed(1)}`).reverse().join('') + 'Z'} />
+          )}
           {series.map((s) => {
             const line = data.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[s.key]).toFixed(1)}`).join('')
             return (
               <g key={s.key}>
                 {s.area && <path d={`${line}L${x(n - 1)},${base}L${x(0)},${base}Z`} fill={s.color} opacity={0.12} />}
-                <path d={line} fill="none" stroke={s.color} strokeWidth={s.width ?? 2} strokeLinejoin="round" strokeLinecap="round" />
+                <path d={line} fill="none" stroke={s.color} strokeWidth={s.width ?? 2} strokeLinejoin="round" strokeLinecap="round"
+                  strokeDasharray={s.dash ? '4 4' : undefined} />
               </g>
             )
           })}
+          {end && hover == null && (
+            <g>
+              <circle cx={x(n - 1)} cy={y(data[n - 1][series[0].key])} r={4} fill={series[0].color} className="ring" />
+              <text className="end-value" x={x(n - 1) + 12} y={y(data[n - 1][series[0].key])} dy="0.32em">{end.value}</text>
+              {end.sub && <text className="end-sub" x={x(n - 1) + 12} y={y(data[n - 1][series[0].key]) + 20} dy="0.32em">{end.sub}</text>}
+            </g>
+          )}
           {d && (
             <g>
               <line className="crosshair" x1={x(hover)} x2={x(hover)} y1={pad.t} y2={pad.t + h} />
@@ -115,7 +137,7 @@ export function LineChart({ data, series, height = 260, yFormat, tipFormat = yFo
           <div className="tip-date">{xFormat ? xFormat(d[xKey]) : dateShort(d.date)}</div>
           {series.map((s) => (
             <div key={s.key} className="tip-row">
-              <span className="key-line" style={{ background: s.color }} />
+              <span className={`key-line${s.dash ? ' key-dash' : ''}`} style={{ background: s.color }} />
               <strong>{tipFormat(d[s.key])}</strong>
               <span className="muted">{s.label}</span>
             </div>
@@ -151,7 +173,7 @@ export function Scatter({ line, marks, height = 260, xFormat, yFormat, xLabel, y
           <text className="tick" x={pad.l + w / 2} y={height - 4} textAnchor="middle">{xLabel}</text>
           <text className="tick" transform={`translate(12 ${pad.t + h / 2}) rotate(-90)`} textAnchor="middle">{yLabel}</text>
           <path d={line.map((p, i) => `${i ? 'L' : 'M'}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join('')}
-            fill="none" stroke={SLOTS[0]} strokeWidth={2} strokeLinejoin="round" />
+            fill="none" stroke={GRAPHITE} strokeWidth={2} strokeLinejoin="round" />
           {marks.map((m) => (
             <circle key={m.label} cx={x(m.x)} cy={y(m.y)} r={5} fill={m.color} className="ring">
               <title>{`${m.label}: ${yFormat(m.y)} at ${xFormat(m.x)}`}</title>
@@ -195,7 +217,7 @@ export function SegmentedBar({ parts, format }) {
         return (
           <div
             key={p.label} className="seg" tabIndex={0}
-            style={{ width: pw, background: p.color }}
+            style={{ width: pw, background: p.color, color: onFill(p.color) }}
             aria-label={`${p.label}: ${text}`}
             onPointerEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}
           >
@@ -244,7 +266,7 @@ export function Legend({ items, kind = 'line' }) {
     <div className="legend">
       {items.map((it) => (
         <span key={it.label}>
-          <span className={kind === 'line' ? 'key-line' : 'key-rect'} style={{ background: it.color }} />
+          <span className={(it.kind ?? kind) === 'line' ? `key-line${it.dash ? ' key-dash' : ''}` : 'key-rect'} style={{ background: it.color, height: it.width }} />
           {it.label}
         </span>
       ))}

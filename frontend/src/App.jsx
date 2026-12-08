@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AccountCard, AuthPage, PortfoliosPage, TransactionsView, SnapshotsView } from './account.jsx'
-import { Legend, LineChart, PairedBars, SegmentedBar, SLOTS, Sparkline } from './charts.jsx'
+import { GRAPHITE, Legend, LineChart, PairedBars, SegmentedBar, SLOTS, Sparkline } from './charts.jsx'
 import * as f from './format.js'
 import { Ask } from './ask.jsx'
 import { Lab } from './lab.jsx'
 import { api, Card, Signed, Tile, TypePill } from './ui.jsx'
 
-const C = { value: SLOTS[0], cost: '#9c9c9c', drawdown: '#eb6263', weight: SLOTS[0], risk: SLOTS[1], cash: '#5e5e5e' }
+const C = { value: SLOTS[0], cost: GRAPHITE, drawdown: '#b3261e', weight: SLOTS[0], risk: SLOTS[1], cash: '#b4bdcb' }
 const BASE_VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk'], ['lab', 'Lab'], ['ask', 'Ask']]
 const DEMO_VIEWS = [...BASE_VIEWS, ['news', 'News']]
 const PORTFOLIO_VIEWS = [...BASE_VIEWS, ['news', 'News'], ['transactions', 'Transactions'], ['snapshots', 'Snapshots']]
@@ -81,9 +81,8 @@ function Delta({ value, pct, suffix }) {
 function Logo() {
   return (
     <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
-      <rect width="28" height="28" rx="7" fill="#1f2a3a" />
-      <path d="M6 19l5-5 4 3 7-8" fill="none" stroke="#338ced" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="22" cy="9" r="2.2" fill="#efefef" />
+      <path d="M4 21l6-6 5 4 9-11" fill="none" stroke="#2747a8" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="24" cy="8" r="2.4" fill="#1b2a4a" />
     </svg>
   )
 }
@@ -122,54 +121,51 @@ function Overview({ p, prefix }) {
 
   return (
     <>
-      <div className="hero-row">
-        <div>
-          <div className="eyebrow">Portfolio value</div>
-          <div className="hero">{f.money(t.value)}</div>
+      <section className="hero-chart" aria-label="Portfolio value">
+        <div className="hero-row">
+          <span className="hero-label">Worth today</span>
+          <span className="hero num">{f.money(t.value)}</span>
           <Delta value={t.dayChange} pct={t.dayChangePct} suffix="today" />
-          <div className="muted small hero-sub">{f.money0(t.holdingsValue)} invested · {f.money0(t.cash)} cash</div>
+          <span className="muted small hero-sub">{f.money0(t.holdingsValue)} invested · {f.money0(t.cash)} cash</span>
         </div>
-      </div>
+        <div className="chart-bar">
+          <div className="filters" role="group" aria-label="Chart range">
+            {RANGES.map(([k]) => (
+              <button key={k} className={`chip ${k === range ? 'on' : ''}`} aria-pressed={k === range} onClick={() => setRange(k)}>{k}</button>
+            ))}
+          </div>
+          <Legend items={[{ label: 'Portfolio value', color: C.value }, { label: 'Money put in', color: C.cost, dash: true }]} />
+        </div>
+        {series.length > 1 ? (
+          <LineChart
+            data={series} height={300} label="Portfolio value and money put in over time" gap
+            end={{ value: f.money0(t.value), sub: `${f.money0(t.netContributions)} put in` }}
+            series={[{ key: 'value', label: 'Portfolio value', color: C.value }, { key: 'contributions', label: 'Money put in', color: C.cost, width: 1.5, dash: true }]}
+            yFormat={f.moneyCompact} tipFormat={f.money0}
+          />
+        ) : <p className="muted">Not enough price history for a chart yet.</p>}
+        <p className="muted small note">
+          Money put in is deposits minus withdrawals. The shaded gap between the lines is what the portfolio has earned or lost.
+          {t.autoFunded > 0.005 && ` ${f.money0(t.autoFunded)} of it is buys with no recorded deposit, counted as deposits.`}
+        </p>
+      </section>
 
-      <div className="tiles tiles-5">
+      <div className="tiles">
         <Tile label="Unrealized P&L" value={<Signed v={t.unrealized} />} sub={`${f.signedPct(t.unrealizedPct)} on ${f.money0(t.cost)} cost`} />
         <Tile label="Realized P&L" value={<Signed v={t.realized} />} sub="Closed lots, FIFO, after fees" />
-        <Tile label="Income and costs" value={<Signed v={t.dividends - t.fees} />} sub={`${f.money0(t.dividends)} dividends · ${f.money0(t.fees)} fees`} />
+        <Tile label="Dividends less fees" value={<Signed v={t.dividends - t.fees} />} sub={`${f.money0(t.dividends)} dividends, ${f.money0(t.fees)} fees`} />
         <Tile label="Time-weighted return" value={<Signed v={p.risk.totalReturn} fmt={f.signedPct} />} sub="Your picks, ignoring when money went in" />
         <Tile label="Money-weighted return" value={t.mwr == null ? '—' : <Signed v={t.mwr} fmt={f.signedPct} />}
           sub={t.mwr == null ? 'Not enough history yet' : t.mwrAnnualized ? 'Per year, counting your timing' : 'Since the start, counting your timing'} />
       </div>
 
-      <div className="filters" role="group" aria-label="Chart range">
-        {RANGES.map(([k]) => (
-          <button key={k} className={`chip ${k === range ? 'on' : ''}`} aria-pressed={k === range} onClick={() => setRange(k)}>{k}</button>
-        ))}
-      </div>
-
-      <Card
-        title="Value vs money put in"
-        aside={<Legend items={[{ label: 'Portfolio value', color: C.value }, { label: 'Net contributions', color: C.cost }]} />}
-      >
-        {series.length > 1 ? (
-          <LineChart
-            data={series} height={280} label="Portfolio value and net contributions over time"
-            series={[{ key: 'value', label: 'Portfolio value', color: C.value }, { key: 'contributions', label: 'Net contributions', color: C.cost, width: 1.5 }]}
-            yFormat={f.moneyCompact} tipFormat={f.money0}
-          />
-        ) : <p className="muted">Not enough price history for a chart yet.</p>}
-        <p className="muted small note">
-          Net contributions are deposits minus withdrawals. The gap between the lines is what the portfolio has earned.
-          {t.autoFunded > 0.005 && ` ${f.money0(t.autoFunded)} of it is buys with no recorded deposit, counted as deposits.`}
-        </p>
-      </Card>
-
       {bench && (
         <Card
           title={`Return vs ${p.benchmarkLabel}`}
-          aside={<Legend items={[{ label: 'Portfolio', color: C.value }, { label: p.benchmarkLabel, color: C.cost }]} />}
+          aside={<Legend items={[{ label: 'Portfolio', color: C.value }, { label: p.benchmarkLabel, color: C.cost, dash: true }]} />}
         >
           <div className="bench-stats">
-            <span><span className={`num ${f.tone(lead)}`}>{f.signedPct(lead, 1).replace('%', ' pts')}</span> <span className="muted">vs benchmark ({range})</span></span>
+            <span><strong className={f.tone(lead)}>{f.pct(Math.abs(lead), 1).replace('%', ' pts')}</strong> <span className="muted">{lead >= 0 ? 'ahead' : 'behind'} ({range})</span></span>
             <span><strong>{bench.beta.toFixed(2)}</strong> <span className="muted">beta</span></span>
             <span><strong className={f.tone(bench.alpha)}>{f.signedPct(bench.alpha, 1)}</strong> <span className="muted">alpha / yr</span></span>
             <span><strong>{bench.correlation.toFixed(2)}</strong> <span className="muted">correlation</span></span>
@@ -178,7 +174,7 @@ function Overview({ p, prefix }) {
           </div>
           <LineChart
             data={perf} height={240} label={`Portfolio cumulative return compared with ${p.benchmarkLabel}`}
-            series={[{ key: 'portfolio', label: 'Portfolio', color: C.value }, { key: 'benchmark', label: p.benchmarkLabel, color: C.cost, width: 1.5 }]}
+            series={[{ key: 'portfolio', label: 'Portfolio', color: C.value }, { key: 'benchmark', label: p.benchmarkLabel, color: C.cost, width: 1.5, dash: true }]}
             yFormat={(v) => f.pct(v, 0)} tipFormat={(v) => f.signedPct(v, 1)}
           />
           <p className="muted small note">Time-weighted, so buying and selling don't distort it. The statistics use the full history with a risk-free rate of 0; tracking error is how far daily returns stray from the benchmark.</p>
@@ -217,7 +213,7 @@ function Overview({ p, prefix }) {
         </Card>
       </div>
 
-      <Card title="Recent activity" aside={<a className="link" href={`${prefix}activity`}>All activity →</a>}>
+      <Card title="Recent activity" aside={<a className="link" href={`${prefix}activity`}>All activity</a>}>
         <ActivityTable rows={p.activity.slice(0, 5)} />
       </Card>
     </>
@@ -242,6 +238,7 @@ function Holdings({ p }) {
     const get = HOLDING_COLS.find(([k]) => k === sort.key)[2]
     return [...p.holdings].sort((a, b) => (get(a) > get(b) ? 1 : get(a) < get(b) ? -1 : 0) * sort.dir)
   }, [p.holdings, sort])
+  const maxWeight = Math.max(...p.holdings.map((h) => h.weight), 0.0001)
 
   return (
     <Card title="Open positions" aside={<span className="muted small">{p.holdings.length} positions · FIFO cost basis</span>}>
@@ -271,7 +268,12 @@ function Holdings({ p }) {
                 <td className="r"><Signed v={h.dayChangePct} fmt={f.signedPct} /></td>
                 <td className="r"><Sparkline values={h.spark} /></td>
                 <td className="r num">{f.money(h.value)}</td>
-                <td className="r num">{f.pct(h.weight, 1)}</td>
+                <td className="r num">
+                  <span className="weight-cell">
+                    <span className="weight-bar" aria-hidden="true"><span style={{ width: `${Math.min(h.weight / maxWeight, 1) * 100}%` }} /></span>
+                    {f.pct(h.weight, 1)}
+                  </span>
+                </td>
                 <td className="r">
                   <Signed v={h.unrealized} />
                   <div className={`small num ${f.tone(h.unrealized)}`}>{f.signedPct(h.unrealizedPct)}</div>
@@ -515,12 +517,12 @@ export default function App() {
             <>
               <a href="#/portfolios" className={route.page === 'portfolios' ? 'on' : ''}>Manage portfolios</a>
               <div className="muted small ellipsis" title={user.email}>{user.email}</div>
-              <button className="btn small-btn" onClick={signOut}>Sign out</button>
+              <button className="btn" onClick={signOut}>Sign out</button>
             </>
           ) : user === null && (
             <>
               <a className="btn primary" href="#/register">Create account</a>
-              <a className="link" href="#/login">Sign in</a>
+              <a className="btn" href="#/login">Sign in</a>
             </>
           )}
         </div>

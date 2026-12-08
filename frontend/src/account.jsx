@@ -160,7 +160,7 @@ export function AccountCard({ onDeleted }) {
     <Card title="Your data">
       <p><a className="btn" href="/api/v1/auth/me/export" download>Download all my data (JSON)</a></p>
       <p className="muted small">Every portfolio with its transactions and saved snapshots, in one file.</p>
-      <form className="form" onSubmit={remove} noValidate>
+      <form className="form danger-zone" onSubmit={remove} noValidate>
         <Field id={`${id}-pw`} label="Delete account: enter your password" error={err?.details?.password}>
           <input id={`${id}-pw`} type="password" autoComplete="current-password" value={password}
             aria-invalid={!!err?.details?.password} onChange={(e) => setPassword(e.target.value)} />
