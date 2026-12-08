@@ -6,6 +6,7 @@ import { pool } from '../db.ts'
 import { Checker, HttpError, idParam, notFound, PG_UNIQUE_VIOLATION } from '../http.ts'
 import { requireAuth } from './auth.ts'
 import type { SessionUser } from './auth.ts'
+import { transactionsRouter } from './transactions.ts'
 
 const COLS = 'id, name, base_currency, created_at, updated_at'
 const toJson = (r: Record<string, unknown>) => ({
@@ -71,3 +72,5 @@ portfoliosRouter.delete('/:id', async (req, res) => {
   if (!rowCount) throw notFound()
   res.status(204).end()
 })
+
+portfoliosRouter.use('/:id', transactionsRouter)

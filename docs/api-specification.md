@@ -21,6 +21,7 @@ carry a `requestId` that matches the server log line and the
 | 403 | Cross-origin write blocked |
 | 404 | Not found, including a resource that belongs to another user |
 | 409 | Duplicate (email, or portfolio name for this user) |
+| 422 | The change would make a sell exceed the shares held at that date |
 | 415 | Write request without a JSON body |
 | 429 | Too many login attempts |
 | 502 | Analytics engine or an upstream provider failed |
@@ -66,6 +67,50 @@ minutes, further attempts return 429 until the window ends.
 { "id": 1, "name": "Retirement", "baseCurrency": "USD", "createdAt": "2026-12-08T08:00:00.000Z", "updatedAt": "2026-12-08T08:00:00.000Z" }
 ```
 
+## Transactions (sign-in required)
+
+All under `/portfolios/:id`. Another user's portfolio is a 404 on every route.
+
+| Method | Path | Body | Success |
+|---|---|---|---|
+| GET | `/transactions` | none | 200 `{ transactions: Transaction[] }`, newest first |
+| POST | `/transactions` | Transaction fields | 201 `{ transaction }` |
+| PUT | `/transactions/:txId` | Transaction fields (full replacement) | 200 `{ transaction }` |
+| DELETE | `/transactions/:txId` | none | 204 |
+| POST | `/transactions/import` | `{ csv, commit? }` | Preview: 200 `{ summary, rows }`. Commit: 201 `{ summary, inserted }` |
+| GET | `/transactions/export` | none | 200 `text/csv` attachment, oldest first |
+| GET | `/analytics` | none | 200 engine report (as for the demo), or `{ empty: true }` with no transactions |
+
+```json
+{ "id": 7, "type": "BUY", "date": "2026-01-05", "symbol": "AAPL", "quantity": "10", "price": "199.99", "amount": null, "fee": "1", "note": null }
+```
+
+Numbers are **decimal strings**, in and out, so no value passes through a float.
+Fields by type (others must be empty):
+
+| Type | Required | Optional |
+|---|---|---|
+| `BUY`, `SELL` | `symbol`, `quantity`, `price` | `fee` |
+| `DIVIDEND` | `symbol`, `amount` | |
+| `DEPOSIT`, `WITHDRAWAL`, `FEE` | `amount` | |
+
+All types take `date` (`YYYY-MM-DD`, not in the future) and an optional `note`
+(up to 500 characters). Quantities and prices allow 8 decimals; amounts and
+fees allow 4. Every create, edit, delete or import re-checks the whole
+history, and fails with 422 if any sell would exceed the shares held then
+(within a day, buys count before sells).
+
+**CSV import.** Header names are matched case-insensitively against
+`date,type,symbol,quantity,price,fee,amount,note`; only `date` and `type` are
+required. Each row gets a status: `ok`, `duplicate` (same type, date, symbol
+and numbers as an existing transaction or an earlier row; skipped) or `error`
+(with field messages and its line number). A commit is refused with 400 while
+any row has errors, and runs in one database transaction, so an import is
+saved whole or not at all. At most 5000 rows, 1 MB per request.
+
+**CSV export.** The same columns. Cells that a spreadsheet would run as a
+formula (starting with `=`, `+`, `-` or `@`) are prefixed with `'`.
+
 ## Demo (public)
 
 The sample book in `backend/data`, so the dashboard can be tried without an
@@ -73,5 +118,5 @@ account.
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/demo/portfolio` | The engine report (see [engine-contract.md](engine-contract.md)) plus `source` (`demo` or `twelvedata`), `warning`, `sectorOrder` and `benchmarkLabel` |
+| GET | `/demo/portfolio` | The engine report (see [engine-contract.md](engine-contract.md)) for the sample book, plus `source` (`demo` or `twelvedata`), `warning`, `sectorOrder` and `benchmarkLabel` |
 | GET | `/demo/news` | Headlines for the holdings, or an empty list when no `NEWSAPI_KEY` is set |

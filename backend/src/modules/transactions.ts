@@ -1,0 +1,255 @@
+// Transactions inside a portfolio: CRUD, CSV import (preview, then commit) and CSV export, plus the
+// engine analytics for the portfolio. Numbers stay decimal strings end to end; Postgres NUMERIC
+// stores them exactly.
+import { Router } from 'express'
+import type { Request, Response } from 'express'
+import type { PoolClient } from 'pg'
+import { analyze } from '../analytics.ts'
+import { parseCsv, toCsv } from '../csv.ts'
+import { pool } from '../db.ts'
+import { HttpError, idParam, notFound } from '../http.ts'
+import type { SessionUser } from './auth.ts'
+
+export const TYPES = ['BUY', 'SELL', 'DEPOSIT', 'WITHDRAWAL', 'DIVIDEND', 'FEE'] as const
+type TxType = (typeof TYPES)[number]
+export interface Tx {
+  type: TxType; date: string; symbol: string | null
+  quantity: string | null; price: string | null; amount: string | null; fee: string; note: string | null
+}
+
+const SYMBOL = /^[A-Z][A-Z0-9.-]{0,11}$/
+const MAX_IMPORT_ROWS = 5000
+// Engine order: by date, buys before sells on the same day (so a same-day round trip works), then entry order.
+const ENGINE_ORDER = `trade_date, (type = 'SELL'), id`
+const COLS = `id, type, to_char(trade_date, 'YYYY-MM-DD') AS date, symbol, quantity::text, price::text,
+  amount::text, fee::text, note`
+
+/** "040.5000" -> "40.5". Exact: works on the digits, never through a float. */
+export function canonDecimal(s: string | null): string | null {
+  if (s == null) return null
+  const [int, frac = ''] = s.split('.')
+  const i = int.replace(/^0+(?=\d)/, '')
+  const f = frac.replace(/0+$/, '')
+  return f ? `${i}.${f}` : i
+}
+
+const today = () => new Date().toISOString().slice(0, 10)
+
+/** Validates one transaction from JSON or a CSV row. Returns field errors instead of throwing. */
+export function validateTx(raw: Record<string, unknown>): { tx?: Tx; errors?: Record<string, string> } {
+  const errors: Record<string, string> = {}
+  const text = (k: string) => {
+    const v = raw[k]
+    if (v == null) return null
+    const s = String(v).trim()
+    return s === '' ? null : s
+  }
+  const num = (k: string, scale: number, opts: { allowZero?: boolean } = {}) => {
+    const s = text(k)
+    if (s == null) return null
+    if (!new RegExp(`^\\d{1,12}(\\.\\d{1,${scale}})?$`).test(s)) errors[k] = `Use a plain number with up to ${scale} decimals`
+    else if (!opts.allowZero && !/[1-9]/.test(s)) errors[k] = 'Must be greater than 0'
+    return canonDecimal(s)
+  }
+
+  const type = text('type')?.toUpperCase() as TxType | undefined
+  if (!type || !TYPES.includes(type)) errors.type = `Use one of ${TYPES.join(', ')}`
+
+  const date = text('date')
+  const parsed = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null
+  if (!date || !parsed || Number.isNaN(+parsed) || parsed.toISOString().slice(0, 10) !== date) errors.date = 'Use a real date as YYYY-MM-DD'
+  else if (date > today()) errors.date = 'Date cannot be in the future'
+  else if (date < '1970-01-01') errors.date = 'Date is too far in the past'
+
+  const symbol = text('symbol')?.toUpperCase() ?? null
+  const quantity = num('quantity', 8)
+  const price = num('price', 8)
+  const amount = num('amount', 4)
+  const fee = num('fee', 4, { allowZero: true }) ?? '0'
+  const note = text('note')
+  if (note && note.length > 500) errors.note = 'Keep notes under 500 characters'
+  if (symbol && !SYMBOL.test(symbol)) errors.symbol = 'Use a ticker like AAPL or BRK.B'
+
+  const need = (k: string, v: unknown) => { if (v == null && !errors[k]) errors[k] = 'Required for this type' }
+  const forbid = (k: string, v: unknown) => { if (v != null && v !== '0' && !errors[k]) errors[k] = `Not used for ${type}` }
+  if (type === 'BUY' || type === 'SELL') {
+    need('symbol', symbol); need('quantity', quantity); need('price', price); forbid('amount', amount)
+  } else if (type === 'DIVIDEND') {
+    need('symbol', symbol); need('amount', amount); forbid('quantity', quantity); forbid('price', price); forbid('fee', fee)
+  } else if (type && !errors.type) {
+    need('amount', amount); forbid('symbol', symbol); forbid('quantity', quantity); forbid('price', price); forbid('fee', fee)
+  }
+
+  if (Object.keys(errors).length) return { errors }
+  return { tx: { type: type!, date: date!, symbol, quantity, price, amount, fee, note } }
+}
+
+const toJson = (r: Record<string, string | null>) => ({
+  id: Number(r.id), type: r.type, date: r.date, symbol: r.symbol,
+  quantity: canonDecimal(r.quantity), price: canonDecimal(r.price), amount: canonDecimal(r.amount),
+  fee: canonDecimal(r.fee), note: r.note,
+})
+const dupKey = (t: Pick<Tx, 'type' | 'date' | 'symbol' | 'quantity' | 'price' | 'amount' | 'fee'>) =>
+  [t.type, t.date, t.symbol, canonDecimal(t.quantity), canonDecimal(t.price), canonDecimal(t.amount), canonDecimal(t.fee)].join('|')
+
+const userId = (res: Response) => (res.locals.user as SessionUser).id
+
+async function ownedPortfolio(req: Request, res: Response, client: Pick<PoolClient, 'query'> = pool, lock = false) {
+  const id = idParam(req)
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM portfolios WHERE id = $1 AND user_id = $2${lock ? ' FOR UPDATE' : ''}`, [id, userId(res)])
+  if (!rowCount) throw notFound()
+  return id
+}
+
+// Runs a change in one database transaction with the portfolio row locked, then checks that no sell
+// ever exceeds the shares held at that point. Deleting or back-dating a buy can break a later sell,
+// so the whole history is checked, not just the new row.
+async function mutate<T>(req: Request, res: Response, change: (c: PoolClient, portfolioId: number) => Promise<T>) {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const pid = await ownedPortfolio(req, res, client, true)
+    const out = await change(client, pid)
+    const { rows } = await client.query(
+      `SELECT symbol, date, quantity::text, (held + quantity)::text AS held FROM (
+         SELECT symbol, to_char(trade_date, 'YYYY-MM-DD') AS date, quantity, type,
+                sum(CASE type WHEN 'BUY' THEN quantity ELSE -quantity END)
+                  OVER (PARTITION BY symbol ORDER BY ${ENGINE_ORDER}) AS held
+         FROM transactions WHERE portfolio_id = $1 AND type IN ('BUY', 'SELL')) t
+       WHERE held < 0 ORDER BY date LIMIT 1`, [pid])
+    if (rows.length) {
+      const r = rows[0]
+      throw new HttpError(422, `Selling ${canonDecimal(r.quantity)} ${r.symbol} on ${r.date} exceeds the ${canonDecimal(r.held)} held then`)
+    }
+    await client.query('UPDATE portfolios SET updated_at = now() WHERE id = $1', [pid])
+    await client.query('COMMIT')
+    return out
+  } catch (e) {
+    await client.query('ROLLBACK')
+    throw e
+  } finally {
+    client.release()
+  }
+}
+
+const insert = (c: PoolClient, pid: number, t: Tx) => c.query(
+  `INSERT INTO transactions (portfolio_id, type, trade_date, symbol, quantity, price, amount, fee, note)
+   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${COLS}`,
+  [pid, t.type, t.date, t.symbol, t.quantity, t.price, t.amount, t.fee, t.note])
+
+function bodyTx(body: unknown): Tx {
+  const { tx, errors } = validateTx((body ?? {}) as Record<string, unknown>)
+  if (errors) throw new HttpError(400, 'Invalid request', errors)
+  return tx!
+}
+
+// Mounted under /portfolios/:id (mergeParams), after requireAuth.
+export const transactionsRouter = Router({ mergeParams: true })
+
+transactionsRouter.get('/transactions', async (req, res) => {
+  const pid = await ownedPortfolio(req, res)
+  const { rows } = await pool.query(
+    `SELECT ${COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY trade_date DESC, (type = 'SELL') DESC, id DESC`, [pid])
+  res.json({ transactions: rows.map(toJson) })
+})
+
+transactionsRouter.post('/transactions', async (req, res) => {
+  const tx = bodyTx(req.body)
+  const row = await mutate(req, res, async (c, pid) => (await insert(c, pid, tx)).rows[0])
+  res.status(201).json({ transaction: toJson(row) })
+})
+
+// Full replacement: the client sends the whole transaction, as when creating it.
+transactionsRouter.put('/transactions/:txId', async (req, res) => {
+  const tx = bodyTx(req.body)
+  const txId = idParam(req, 'txId')
+  const row = await mutate(req, res, async (c, pid) => {
+    const { rows } = await c.query(
+      `UPDATE transactions SET type = $3, trade_date = $4, symbol = $5, quantity = $6, price = $7, amount = $8,
+         fee = $9, note = $10 WHERE id = $1 AND portfolio_id = $2 RETURNING ${COLS}`,
+      [txId, pid, tx.type, tx.date, tx.symbol, tx.quantity, tx.price, tx.amount, tx.fee, tx.note])
+    if (!rows.length) throw notFound()
+    return rows[0]
+  })
+  res.json({ transaction: toJson(row) })
+})
+
+transactionsRouter.delete('/transactions/:txId', async (req, res) => {
+  const txId = idParam(req, 'txId')
+  await mutate(req, res, async (c, pid) => {
+    const { rowCount } = await c.query('DELETE FROM transactions WHERE id = $1 AND portfolio_id = $2', [txId, pid])
+    if (!rowCount) throw notFound()
+  })
+  res.status(204).end()
+})
+
+const CSV_COLUMNS = ['date', 'type', 'symbol', 'quantity', 'price', 'fee', 'amount', 'note'] as const
+
+// POST { csv, commit?: boolean }. Without commit it only previews. Duplicates (same type, date,
+// symbol and numbers as an existing transaction or an earlier row) are skipped. Commit is
+// all-or-nothing and refused while any row has errors.
+transactionsRouter.post('/transactions/import', async (req, res) => {
+  const csv = req.body?.csv
+  if (typeof csv !== 'string' || !csv.trim()) throw new HttpError(400, 'Invalid request', { csv: 'Paste or upload a CSV file' })
+  const [header, ...data] = parseCsv(csv)
+  const cols = header.map((h) => h.trim().toLowerCase())
+  const unknown = cols.filter((c) => !(CSV_COLUMNS as readonly string[]).includes(c))
+  const missing = ['date', 'type'].filter((c) => !cols.includes(c))
+  if (unknown.length || missing.length) {
+    throw new HttpError(400, 'Invalid request', {
+      csv: `${missing.length ? `Missing column ${missing.join(', ')}. ` : ''}${unknown.length ? `Unknown column ${unknown.join(', ')}. ` : ''}Expected: ${CSV_COLUMNS.join(',')}`,
+    })
+  }
+  if (data.length > MAX_IMPORT_ROWS) throw new HttpError(400, `Import at most ${MAX_IMPORT_ROWS} rows at a time`)
+
+  const pid = await ownedPortfolio(req, res)
+  const existing = await pool.query(`SELECT ${COLS} FROM transactions WHERE portfolio_id = $1`, [pid])
+  const seen = new Set(existing.rows.map((r) => dupKey(r as unknown as Tx)))
+
+  const rows = data.map((cells, i) => {
+    const line = i + 2 // 1-based, header is line 1
+    const { tx, errors } = validateTx(Object.fromEntries(cols.map((c, k) => [c, cells[k]])))
+    if (errors) return { line, status: 'error' as const, errors }
+    const key = dupKey(tx!)
+    if (seen.has(key)) return { line, status: 'duplicate' as const, transaction: tx! }
+    seen.add(key)
+    return { line, status: 'ok' as const, transaction: tx! }
+  })
+  const count = (s: string) => rows.filter((r) => r.status === s).length
+  const summary = { total: rows.length, ok: count('ok'), duplicates: count('duplicate'), errors: count('error') }
+
+  if (!req.body.commit) return void res.json({ summary, rows })
+  if (summary.errors) throw new HttpError(400, `${summary.errors} row(s) have errors. Fix them and import again.`)
+  const inserted = await mutate(req, res, async (c, p) => {
+    let n = 0
+    for (const r of rows) if (r.status === 'ok') { await insert(c, p, r.transaction!); n++ }
+    return n
+  })
+  res.status(201).json({ summary, inserted })
+})
+
+transactionsRouter.get('/transactions/export', async (req, res) => {
+  const pid = await ownedPortfolio(req, res)
+  const { rows } = await pool.query(`SELECT ${COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY ${ENGINE_ORDER}`, [pid])
+  const body = toCsv([
+    [...CSV_COLUMNS],
+    ...rows.map(toJson).map((t) => [t.date, t.type, t.symbol, t.quantity, t.price, t.fee, t.amount, t.note]),
+  ])
+  res.type('text/csv').attachment(`portfolio-${pid}-transactions.csv`).send(body)
+})
+
+transactionsRouter.get('/analytics', async (req, res) => {
+  const pid = await ownedPortfolio(req, res)
+  const { rows } = await pool.query(`SELECT ${COLS} FROM transactions WHERE portfolio_id = $1 ORDER BY ${ENGINE_ORDER}`, [pid])
+  const txs = rows.map(toJson)
+  if (!txs.length) return void res.json({ empty: true })
+  const symbols = [...new Set(txs.flatMap((t) => (t.symbol ? [t.symbol] : [])))]
+  res.json(await analyze({
+    symbols,
+    trades: txs.filter((t) => t.type === 'BUY' || t.type === 'SELL')
+      .map((t) => `${t.date},${t.symbol},${t.type},${t.quantity},${t.price},${t.fee}`),
+    cash: txs.filter((t) => t.type !== 'BUY' && t.type !== 'SELL')
+      .map((t) => `${t.date},${t.type},${t.symbol ?? ''},${t.amount}`),
+  }))
+})

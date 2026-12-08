@@ -1,5 +1,5 @@
 // InvestEdge analytics engine.
-// Reads securities, trades and daily closes as CSV sections on stdin,
+// Reads securities, trades, cash events and daily closes as CSV sections on stdin,
 // writes one JSON report on stdout. No third-party dependencies.
 #pragma once
 #include <deque>
@@ -11,9 +11,13 @@
 namespace ie {
 
 struct Security { std::string symbol, name, sector; };
-struct Trade    { std::string date, symbol; bool buy; double qty, price; };
-struct Lot      { double qty, price; };
-struct Realized { std::string date, symbol; double qty, proceeds, cost; };
+struct Trade    { std::string date, symbol; bool buy; double qty, price, fee = 0; };
+struct Lot      { double qty, price; };                       // price includes the buy fee
+struct Realized { std::string date, symbol; double qty, proceeds, cost; }; // proceeds net of the sell fee
+
+// Cash that is not a trade. DEPOSIT and WITHDRAWAL are external flows; DIVIDEND and FEE are
+// income and cost inside the portfolio, so they count toward returns.
+struct CashEvent { std::string date, type, symbol; double amount; };
 
 // FIFO lot ledger: every sell consumes the oldest open lots first,
 // so realized P&L and remaining cost basis are both exact.
@@ -54,9 +58,17 @@ struct BenchmarkStats {
 };
 BenchmarkStats benchmarkStats(const std::vector<double>& port, const std::vector<double>& bench);
 
+// Days since 1970-01-01 for an ISO YYYY-MM-DD date.
+long daysFromCivil(const std::string& iso);
+// Money-weighted return over the whole span days.front()..days.back() (an IRR measured per span,
+// not per year). flows[i] is the net amount paid into the portfolio on days[i]; endValue is its
+// value on the last day. NaN when no rate balances them. Annualize with (1+g)^(365/span) - 1.
+double moneyWeightedReturn(const std::vector<long>& days, const std::vector<double>& flows, double endValue);
+
 struct Input {
     std::vector<Security> securities;
     std::vector<Trade> trades;                     // sorted by date
+    std::vector<CashEvent> cash;                   // sorted by date
     std::vector<std::string> dates;                // sorted, unique
     std::map<std::string, std::vector<double>> closes; // symbol -> close per date (gaps forward-filled)
     std::string benchmark;                         // optional; must have closes

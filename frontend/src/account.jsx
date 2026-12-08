@@ -1,0 +1,338 @@
+// Signed-in screens: sign in / register, the portfolio list, and a portfolio's transaction ledger.
+import { useEffect, useId, useState } from 'react'
+import * as f from './format.js'
+import { api, Card, Field, TypePill, TYPE_LABEL } from './ui.jsx'
+
+// ---------- auth ----------
+
+export function AuthPage({ mode, onAuthed }) {
+  const register = mode === 'register'
+  const [form, setForm] = useState({ email: '', password: '' })
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const id = useId()
+
+  const submit = async (e) => {
+    e.preventDefault()
+    setBusy(true)
+    setErr(null)
+    try {
+      const { user } = await api('POST', `/api/v1/auth/${register ? 'register' : 'login'}`, form)
+      onAuthed(user)
+    } catch (e2) {
+      setErr(e2)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="auth">
+      <Card title={register ? 'Create an account' : 'Sign in'}>
+        <form className="form" onSubmit={submit} noValidate>
+          <Field id={`${id}-email`} label="Email" error={err?.details?.email}>
+            <input id={`${id}-email`} type="email" autoComplete="email" required value={form.email}
+              aria-invalid={!!err?.details?.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          </Field>
+          <Field id={`${id}-pw`} label="Password" error={err?.details?.password}
+            hint={register ? 'At least 10 characters. A short phrase is easier to remember.' : null}>
+            <input id={`${id}-pw`} type="password" autoComplete={register ? 'new-password' : 'current-password'} required
+              minLength={register ? 10 : undefined} value={form.password}
+              aria-invalid={!!err?.details?.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+          </Field>
+          {err && !Object.keys(err.details ?? {}).length && <p className="field-error" role="alert">{err.message}</p>}
+          <button className="btn primary" disabled={busy}>{busy ? 'Please wait…' : register ? 'Create account' : 'Sign in'}</button>
+          <p className="muted small">
+            {register ? <>Already have an account? <a className="link" href="#/login">Sign in</a></>
+              : <>New here? <a className="link" href="#/register">Create an account</a> or <a className="link" href="#/overview">browse the demo</a></>}
+          </p>
+        </form>
+      </Card>
+    </div>
+  )
+}
+
+// ---------- portfolio list ----------
+
+export function PortfoliosPage({ portfolios, reload }) {
+  const [name, setName] = useState('')
+  const [err, setErr] = useState(null)
+  const [editing, setEditing] = useState(null) // { id, name }
+  const id = useId()
+
+  const run = async (fn) => {
+    setErr(null)
+    try { await fn(); await reload() } catch (e) { setErr(e) }
+  }
+  const create = (e) => {
+    e.preventDefault()
+    run(async () => { await api('POST', '/api/v1/portfolios', { name }); setName('') })
+  }
+  const rename = (e) => {
+    e.preventDefault()
+    run(async () => { await api('PATCH', `/api/v1/portfolios/${editing.id}`, { name: editing.name }); setEditing(null) })
+  }
+  const remove = (p) => {
+    if (confirm(`Delete "${p.name}" and all its transactions? This cannot be undone.`)) run(() => api('DELETE', `/api/v1/portfolios/${p.id}`))
+  }
+
+  return (
+    <>
+      <Card title="Your portfolios">
+        {portfolios.length === 0 && <p className="muted">No portfolios yet. Create one below, then add transactions or import a CSV.</p>}
+        {portfolios.length > 0 && (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Currency</th><th>Updated</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {portfolios.map((p) => (
+                  <tr key={p.id}>
+                    <td>
+                      {editing?.id === p.id ? (
+                        <form className="inline-form" onSubmit={rename}>
+                          <input aria-label="Portfolio name" value={editing.name} maxLength={100} autoFocus
+                            onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+                          <button className="btn primary small-btn">Save</button>
+                          <button type="button" className="btn small-btn" onClick={() => setEditing(null)}>Cancel</button>
+                        </form>
+                      ) : <a className="sym link-plain" href={`#/p/${p.id}/overview`}>{p.name}</a>}
+                    </td>
+                    <td className="muted">{p.baseCurrency}</td>
+                    <td className="muted num">{f.date(p.updatedAt)}</td>
+                    <td className="r row-actions">
+                      <a className="btn small-btn" href={`#/p/${p.id}/transactions`}>Transactions</a>
+                      <button className="btn small-btn" onClick={() => setEditing({ id: p.id, name: p.name })}>Rename</button>
+                      <button className="btn small-btn danger" onClick={() => remove(p)}>Delete</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {err && <p className="field-error" role="alert">{err.details?.name ?? err.message}</p>}
+      </Card>
+      <Card title="New portfolio">
+        <form className="inline-form" onSubmit={create}>
+          <label htmlFor={`${id}-name`} className="sr-only">Portfolio name</label>
+          <input id={`${id}-name`} placeholder="e.g. Retirement" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+          <button className="btn primary" disabled={!name.trim()}>Create</button>
+        </form>
+      </Card>
+    </>
+  )
+}
+
+// ---------- transactions ----------
+
+const FIELDS = {
+  BUY: ['symbol', 'quantity', 'price', 'fee'],
+  SELL: ['symbol', 'quantity', 'price', 'fee'],
+  DIVIDEND: ['symbol', 'amount'],
+  DEPOSIT: ['amount'],
+  WITHDRAWAL: ['amount'],
+  FEE: ['amount'],
+}
+const LABEL = { symbol: 'Symbol', quantity: 'Quantity', price: 'Price per share', fee: 'Broker fee', amount: 'Amount', note: 'Note' }
+const today = () => new Date().toISOString().slice(0, 10)
+const blank = { type: 'BUY', date: today(), symbol: '', quantity: '', price: '', fee: '', amount: '', note: '' }
+
+function TxForm({ initial, onSave, onCancel }) {
+  const [t, setT] = useState(initial)
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const id = useId()
+  const set = (k) => (e) => setT({ ...t, [k]: e.target.value })
+
+  const submit = async (e) => {
+    e.preventDefault()
+    setBusy(true)
+    setErr(null)
+    const body = { type: t.type, date: t.date, note: t.note }
+    for (const k of FIELDS[t.type]) body[k] = t[k]
+    try { await onSave(body) } catch (e2) { setErr(e2) } finally { setBusy(false) }
+  }
+  const input = (k, props = {}) => (
+    <Field key={k} id={`${id}-${k}`} label={LABEL[k]} error={err?.details?.[k]}>
+      <input id={`${id}-${k}`} value={t[k] ?? ''} onChange={set(k)} aria-invalid={!!err?.details?.[k]} {...props} />
+    </Field>
+  )
+
+  return (
+    <form className="form tx-form" onSubmit={submit} noValidate>
+      <div className="form-grid">
+        <Field id={`${id}-type`} label="Type" error={err?.details?.type}>
+          <select id={`${id}-type`} value={t.type} onChange={set('type')}>
+            {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </Field>
+        <Field id={`${id}-date`} label="Date" error={err?.details?.date}>
+          <input id={`${id}-date`} type="date" max={today()} value={t.date} onChange={set('date')} aria-invalid={!!err?.details?.date} />
+        </Field>
+        {FIELDS[t.type].map((k) => input(k, k === 'symbol'
+          ? { placeholder: 'AAPL', autoCapitalize: 'characters', spellCheck: false, maxLength: 12 }
+          : { inputMode: 'decimal', placeholder: k === 'fee' ? '0' : '' }))}
+      </div>
+      {input('note', { maxLength: 500, placeholder: 'Optional' })}
+      {err && !Object.keys(err.details ?? {}).length && <p className="field-error" role="alert">{err.message}</p>}
+      <div className="row-actions">
+        <button className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+function ImportPanel({ pid, onDone, onCancel }) {
+  const [csv, setCsv] = useState('')
+  const [preview, setPreview] = useState(null)
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const id = useId()
+  const url = `/api/v1/portfolios/${pid}/transactions/import`
+
+  const go = async (commit) => {
+    setBusy(true)
+    setErr(null)
+    try {
+      const r = await api('POST', url, { csv, commit })
+      if (commit) onDone(r.inserted)
+      else setPreview(r)
+    } catch (e) {
+      setErr(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const s = preview?.summary
+  const shown = preview?.rows.filter((r) => r.status !== 'ok').slice(0, 200) ?? []
+
+  return (
+    <div className="form">
+      <p className="muted small">
+        Columns: <code>date,type,symbol,quantity,price,fee,amount,note</code>. Only <code>date</code> and <code>type</code> are
+        required in the header; leave cells empty when a type doesn't use them. Rows that match an existing transaction are skipped.
+      </p>
+      <Field id={`${id}-file`} label="CSV file">
+        <input id={`${id}-file`} type="file" accept=".csv,text/csv"
+          onChange={async (e) => { const file = e.target.files[0]; if (file) { setCsv(await file.text()); setPreview(null) } }} />
+      </Field>
+      <Field id={`${id}-csv`} label="…or paste it" error={err?.details?.csv}>
+        <textarea id={`${id}-csv`} rows={6} spellCheck={false} value={csv} placeholder={'date,type,symbol,quantity,price,fee,amount\n2026-01-05,BUY,AAPL,10,200,1,'}
+          onChange={(e) => { setCsv(e.target.value); setPreview(null) }} />
+      </Field>
+      {err && !err.details?.csv && <p className="field-error" role="alert">{err.message}</p>}
+      {s && (
+        <div aria-live="polite">
+          <p><strong>{s.ok}</strong> to import · <strong>{s.duplicates}</strong> duplicates skipped · <strong className={s.errors ? 'down' : ''}>{s.errors}</strong> with errors</p>
+          {shown.length > 0 && (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Line</th><th>Status</th><th>Details</th></tr></thead>
+                <tbody>
+                  {shown.map((r) => (
+                    <tr key={r.line}>
+                      <td className="num">{r.line}</td>
+                      <td className={r.status === 'error' ? 'down' : 'muted'}>{r.status === 'error' ? 'Error' : 'Duplicate'}</td>
+                      <td className="wrap">{r.errors ? Object.entries(r.errors).map(([k, v]) => `${k}: ${v}`).join(' · ') : `${r.transaction.type} ${r.transaction.symbol ?? ''} on ${r.transaction.date}`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="row-actions">
+        <button className="btn" disabled={busy || !csv.trim()} onClick={() => go(false)}>Preview</button>
+        <button className="btn primary" disabled={busy || !s || s.errors > 0 || s.ok === 0} onClick={() => go(true)}>
+          {s?.errors ? 'Fix the errors to import' : `Import ${s?.ok ? `${s.ok} transaction${s.ok === 1 ? '' : 's'}` : ''}`}
+        </button>
+        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  )
+}
+
+const dec = (v, fmt) => (v == null ? <span className="muted">—</span> : fmt(Number(v)))
+
+export function TransactionsView({ pid, onChanged }) {
+  const [list, setList] = useState(null)
+  const [mode, setMode] = useState(null) // 'add' | 'import' | { edit: tx }
+  const [msg, setMsg] = useState(null)
+  const base = `/api/v1/portfolios/${pid}/transactions`
+
+  const load = () => api('GET', base).then((r) => setList(r.transactions), (e) => setMsg({ error: e.message }))
+  useEffect(() => { setList(null); setMode(null); load() }, [pid])
+
+  const changed = async (text) => {
+    setMode(null)
+    setMsg(text ? { ok: text } : null)
+    await load()
+    onChanged()
+  }
+  const remove = async (t) => {
+    if (!confirm(`Delete this ${TYPE_LABEL[t.type].toLowerCase()} on ${f.date(t.date)}?`)) return
+    try { await api('DELETE', `${base}/${t.id}`); changed('Transaction deleted.') } catch (e) { setMsg({ error: e.message }) }
+  }
+
+  return (
+    <>
+      <Card
+        title="Transactions"
+        aside={
+          <div className="row-actions">
+            <button className="btn primary" onClick={() => { setMode('add'); setMsg(null) }}>Add transaction</button>
+            <button className="btn" onClick={() => { setMode('import'); setMsg(null) }}>Import CSV</button>
+            <a className="btn" href={`${base}/export`} download>Export CSV</a>
+          </div>
+        }
+      >
+        {msg?.error && <div className="banner" role="alert">{msg.error}</div>}
+        {msg?.ok && <p className="ok-msg" role="status">{msg.ok}</p>}
+        {mode === 'add' && <TxForm initial={blank} onCancel={() => setMode(null)}
+          onSave={async (body) => { await api('POST', base, body); await changed('Transaction added.') }} />}
+        {mode?.edit && <TxForm initial={{ ...blank, ...Object.fromEntries(Object.entries(mode.edit).map(([k, v]) => [k, v ?? ''])) }}
+          onCancel={() => setMode(null)}
+          onSave={async (body) => { await api('PUT', `${base}/${mode.edit.id}`, body); await changed('Transaction updated.') }} />}
+        {mode === 'import' && <ImportPanel pid={pid} onCancel={() => setMode(null)}
+          onDone={(n) => changed(`Imported ${n} transaction${n === 1 ? '' : 's'}.`)} />}
+
+        {!list && !msg?.error && <p className="muted">Loading…</p>}
+        {list?.length === 0 && !mode && (
+          <div className="empty">
+            <h3>No transactions yet</h3>
+            <p className="muted">Add a deposit and your first buy, or import a CSV from your broker. Buys without a recorded deposit are treated as funded by one.</p>
+          </div>
+        )}
+        {list?.length > 0 && (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Date</th><th>Type</th><th>Symbol</th><th className="r">Qty</th><th className="r">Price</th><th className="r">Fee</th><th className="r">Amount</th><th>Note</th><th className="r"><span className="sr-only">Actions</span></th></tr>
+              </thead>
+              <tbody>
+                {list.map((t) => (
+                  <tr key={t.id}>
+                    <td className="num">{f.date(t.date)}</td>
+                    <td><TypePill type={t.type} /></td>
+                    <td className="sym">{t.symbol ?? <span className="muted">—</span>}</td>
+                    <td className="r num">{dec(t.quantity, f.qty)}</td>
+                    <td className="r num">{dec(t.price, f.money)}</td>
+                    <td className="r num">{t.fee === '0' ? <span className="muted">—</span> : dec(t.fee, f.money)}</td>
+                    <td className="r num">{dec(t.amount ?? (t.quantity && String(Number(t.quantity) * Number(t.price))), f.money)}</td>
+                    <td className="muted ellipsis note-cell" title={t.note ?? ''}>{t.note}</td>
+                    <td className="r row-actions">
+                      <button className="btn small-btn" onClick={() => { setMode({ edit: t }); setMsg(null) }} aria-label={`Edit ${TYPE_LABEL[t.type]} on ${t.date}`}>Edit</button>
+                      <button className="btn small-btn danger" onClick={() => remove(t)} aria-label={`Delete ${TYPE_LABEL[t.type]} on ${t.date}`}>Delete</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </>
+  )
+}

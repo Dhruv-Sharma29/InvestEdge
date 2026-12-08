@@ -50,15 +50,17 @@ Legend: ✅ done · 🔶 partial · ⬜ not started
 - ✅ `/api/v1` prefix; backend in TypeScript; integration tests against a real database
 - Decimal-safe money columns land with the transactions table in Phase 2
 
-### Phase 2: Portfolio management (weeks 4–5) ⬜
-- 🔶 Create and edit portfolios (API done, no UI yet) · ⬜ transactions
-- ⬜ CSV import with validation and duplicate detection
-- ⬜ Cash, dividends, fees; money-weighted return
-- ⬜ Transaction history export
+### Phase 2: Portfolio management (weeks 4–5) ✅
+- ✅ Sign-in, portfolio list and transaction ledger in the UI; analytics for each portfolio
+- ✅ Transactions with exact `NUMERIC` money, per-type validation, and an oversell check over the whole history
+- ✅ CSV import: preview, per-line errors, duplicate detection, all-or-nothing commit
+- ✅ Cash ledger with auto-funding, dividends and fees; money-weighted return (validated against the Python reference, 20/20 metrics)
+- ✅ CSV export, with spreadsheet formula injection defused
 
 ### Phase 3: Market data (weeks 6–7) 🔶
 - 🔶 Provider abstraction (Twelve Data plus seeded demo market exist; no interface yet)
 - 🔶 Caching (15-minute in-memory) · ⬜ provider health checks
+- ⬜ Instrument lookup (name, sector, validity) for any ticker; per-portfolio news
 - ✅ Demo and live modes, labeled in the UI
 - ⬜ Instrument search, exchange metadata, currency conversion
 

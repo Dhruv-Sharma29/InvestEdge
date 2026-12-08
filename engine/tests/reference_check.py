@@ -1,6 +1,6 @@
 """Independent reference implementation of the engine's numbers, in plain Python.
 
-Shares no code with the C++ engine. Re-derives the portfolio from the same input
+Shares no code with the C++ engine. Re-derives the portfolio, cash ledger included, from the same input
 and fails if any metric differs by more than 1e-9 (relative).
 
 Usage: python3 reference_check.py <engine-input.csv> <engine-output.json>
@@ -11,6 +11,7 @@ import json
 import math
 import statistics as st
 import sys
+from datetime import date
 from collections import defaultdict, deque
 
 
@@ -34,10 +35,12 @@ def main(inp, out):
     s = parse(inp)
     report = json.load(open(out, encoding="utf-8"))
 
-    trades = sorted(
-        ((d, sym, side, float(q), float(p)) for d, sym, side, q, p in s["trades"]),
-        key=lambda t: t[0],  # sorted() is stable, same as the engine
-    )
+    trades = [(d, sym, side, float(q), float(p), float(rest[0]) if rest else 0.0)
+              for d, sym, side, q, p, *rest in s["trades"]]
+    cash = [(d, kind, sym, float(a)) for d, kind, sym, a in s["cash"]]
+    # One event list in date order; trades keep their order (the engine's sort is stable too).
+    events = sorted([("T", t) for t in trades] + [("C", c) for c in cash], key=lambda e: e[1][0])
+
     raw = defaultdict(dict)
     for d, sym, c in s["prices"]:
         raw[sym][d] = float(c)
@@ -52,36 +55,92 @@ def main(inp, out):
         first = next(x for x in col if x is not None)
         closes[sym] = [first if x is None else x for x in col]
 
-    # Replay: quantities, FIFO lots, cash-flow-free daily returns.
-    qty, lots, realized = defaultdict(float), defaultdict(deque), 0.0
-    rets, ret_idx, ti = [], [], 0
-    for i, d in enumerate(dates):
-        if i:
-            base = sum(q * closes[k][i - 1] for k, q in qty.items())
-            gain = sum(q * (closes[k][i] - closes[k][i - 1]) for k, q in qty.items())
-            if base > 0:
-                rets.append(gain / base)
-                ret_idx.append(i)
-        while ti < len(trades) and trades[ti][0] <= d:
-            _, sym, side, q, p = trades[ti]
-            ti += 1
+    # Replay. Value includes cash; a day ending overdrawn is topped up by an implied deposit.
+    qty, lots = defaultdict(float), defaultdict(deque)
+    state = {"cash": 0.0, "realized": 0.0, "dividends": 0.0, "fees": 0.0, "auto": 0.0}
+
+    def apply(event):
+        """Returns the external flow (deposits minus withdrawals) of one event."""
+        kind, e = event
+        if kind == "T":
+            _, sym, side, q, p, fee = e
+            state["fees"] += fee
             if side == "BUY":
                 qty[sym] += q
-                lots[sym].append([q, p])
-            else:
-                qty[sym] -= q
-                left, cost = q, 0.0
-                while left > 1e-9:
-                    take = min(left, lots[sym][0][0])
-                    cost += take * lots[sym][0][1]
-                    lots[sym][0][0] -= take
-                    left -= take
-                    if lots[sym][0][0] <= 1e-9:
-                        lots[sym].popleft()
-                realized += q * p - cost
+                lots[sym].append([q, (q * p + fee) / q])
+                state["cash"] -= q * p + fee
+                return 0.0
+            qty[sym] -= q
+            left, cost = q, 0.0
+            while left > 1e-9:
+                take = min(left, lots[sym][0][0])
+                cost += take * lots[sym][0][1]
+                lots[sym][0][0] -= take
+                left -= take
+                if lots[sym][0][0] <= 1e-9:
+                    lots[sym].popleft()
+            state["realized"] += q * p - fee - cost
+            state["cash"] += q * p - fee
+            return 0.0
+        _, what, _, amount = e
+        if what == "DEPOSIT":
+            state["cash"] += amount
+            return amount
+        if what == "WITHDRAWAL":
+            state["cash"] -= amount
+            return -amount
+        if what == "DIVIDEND":
+            state["cash"] += amount
+            state["dividends"] += amount
+        else:
+            state["cash"] -= amount
+            state["fees"] += amount
+        return 0.0
+
+    def overdraft():
+        if state["cash"] < 0:
+            short = -state["cash"]
+            state["cash"], state["auto"] = 0.0, state["auto"] + short
+            return short
+        return 0.0
+
+    rets, ret_idx, flows, ei, prev = [], [], [0.0] * len(dates), 0, 0.0
+    for i, d in enumerate(dates):
+        f = 0.0
+        while ei < len(events) and events[ei][1][0] <= d:
+            f += apply(events[ei])
+            ei += 1
+        f += overdraft()
+        flows[i] = f
+        v = sum(q * closes[k][i] for k, q in qty.items()) + state["cash"]
+        if i and prev > 1e-6:
+            rets.append((v - f) / prev - 1)
+            ret_idx.append(i)
+        prev = v
+    tail = sum(apply(e) for e in events[ei:])
+    flows[-1] += tail + overdraft()
 
     last = len(dates) - 1
-    value = sum(q * closes[k][last] for k, q in qty.items())
+    value = sum(q * closes[k][last] for k, q in qty.items()) + state["cash"]
+
+    # Money-weighted return: rate per span that grows every flow to the final value, by bisection
+    # on a different bracket than the engine's; then annualized because the span exceeds a year.
+    day = [date.fromisoformat(d).toordinal() for d in dates]
+    pts = [(day[i], f) for i, f in enumerate(flows) if f != 0 or i == last]
+    span = pts[-1][0] - pts[0][0]
+
+    def fv_gap(g):
+        return sum(f * (1 + g) ** ((pts[-1][0] - t) / span) for t, f in pts) - value
+
+    lo, hi = -0.99, 50.0
+    for _ in range(300):
+        mid = (lo + hi) / 2
+        if (fv_gap(mid) < 0) == (fv_gap(lo) < 0):
+            lo = mid
+        else:
+            hi = mid
+    assert span >= 365
+    mwr = (1 + (lo + hi) / 2) ** (365 / span) - 1
 
     n = len(rets)
     sd = st.stdev(rets)
@@ -103,7 +162,13 @@ def main(inp, out):
 
     expected = {
         "totals.value": value,
-        "totals.realized": realized,
+        "totals.realized": state["realized"],
+        "totals.cash": state["cash"],
+        "totals.dividends": state["dividends"],
+        "totals.fees": state["fees"],
+        "totals.autoFunded": state["auto"],
+        "totals.netContributions": sum(flows),
+        "totals.mwr": mwr,
         "risk.annVol": sd * math.sqrt(252),
         "risk.sharpe": st.mean(rets) / sd * math.sqrt(252),
         "risk.maxDrawdown": mdd,

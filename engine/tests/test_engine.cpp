@@ -101,7 +101,60 @@ static void trackingErrorAndInfoRatio() {
     assert(std::fabs(s.infoRatio) < 1e-12); // zero mean active return
 }
 
+// Buy fee goes into cost basis; sell fee comes out of proceeds.
+static void feesAdjustBasisAndProceeds() {
+    Ledger L;
+    L.apply({"2025-01-01", "AAA", true, 10, 100, 10});
+    assert(near(L.cost("AAA"), 1010));
+    double pnl = L.apply({"2025-01-02", "AAA", false, 10, 120, 5});
+    assert(near(pnl, 1200 - 5 - 1010)); // 185
+}
+
+static const char* BOOK = "#securities\nsymbol,name,sector\nAAA,Alpha,Tech\n"
+                          "#trades\ndate,symbol,side,qty,price\n2025-01-01,AAA,BUY,10,50\n"
+                          "#prices\ndate,symbol,close\n2025-01-01,AAA,50\n2025-01-02,AAA,50\n2025-01-03,AAA,50\n";
+static bool has(const std::string& out, const std::string& kv) { return out.find(kv) != std::string::npos; }
+
+// Flat prices: a dividend is a +1% day, a fee a -1% day, a deposit is not a return at all.
+static void cashEventsAndReturns() {
+    std::string div = run(std::string(BOOK) + "#cash\ndate,type,symbol,amount\n2025-01-02,DIVIDEND,AAA,5\n");
+    assert(has(div, "\"totalReturn\":0.01,"));
+    assert(has(div, "\"cash\":5,") && has(div, "\"dividends\":5,"));
+
+    std::string fee = run(std::string(BOOK) + "#cash\ndate,type,symbol,amount\n2025-01-02,FEE,,5\n");
+    assert(has(fee, "\"totalReturn\":-0.01,"));
+    assert(has(fee, "\"autoFunded\":505,")); // 500 for the buy, 5 for the fee: no cash was recorded
+
+    std::string dep = run(std::string(BOOK) + "#cash\ndate,type,symbol,amount\n2025-01-01,DEPOSIT,,1000\n2025-01-02,DEPOSIT,,500\n");
+    assert(has(dep, "\"totalReturn\":0,"));
+    assert(has(dep, "\"cash\":1000,") && has(dep, "\"netContributions\":1500,") && has(dep, "\"autoFunded\":0,"));
+}
+
+// Sell proceeds stay in the portfolio, so selling at the close is not a loss.
+static void proceedsStayAsCash() {
+    std::string out = run("#securities\nsymbol,name,sector\nAAA,Alpha,Tech\n"
+        "#trades\ndate,symbol,side,qty,price\n2025-01-01,AAA,BUY,10,50\n2025-01-02,AAA,SELL,10,60\n"
+        "#prices\ndate,symbol,close\n2025-01-01,AAA,50\n2025-01-02,AAA,60\n2025-01-03,AAA,70\n");
+    assert(has(out, "\"value\":600,") && has(out, "\"cash\":600,") && has(out, "\"totalReturn\":0.2,"));
+    // 500 in, worth 600 two days later: not annualized, so the MWR is the plain 20%.
+    assert(has(out, "\"mwr\":0.2,\"mwrAnnualized\":false"));
+}
+
+static void moneyWeightedReturn() {
+    assert(daysFromCivil("1970-01-01") == 0);
+    assert(daysFromCivil("2000-03-01") == 11017); // 10957 days to 2000-01-01, then 31 + 29
+    assert(std::fabs(moneyWeightedReturn({0, 365}, {100, 0}, 110) - 0.10) < 1e-12);
+    // 100 in at day 0 and 100 more at day 365, worth 231 at day 730: 100*1.1^2 + 100*1.1 = 231.
+    // 10% a year is 21% over the two-year span.
+    assert(std::fabs(moneyWeightedReturn({0, 365, 730}, {100, 100, 0}, 231) - 0.21) < 1e-12);
+    assert(std::isnan(moneyWeightedReturn({0}, {100}, 100))); // no time elapsed
+}
+
 int main() {
+    feesAdjustBasisAndProceeds();
+    cashEventsAndReturns();
+    proceedsStayAsCash();
+    moneyWeightedReturn();
     benchmarkBetaAlpha();
     tailAndDownsideRisk();
     trackingErrorAndInfoRatio();

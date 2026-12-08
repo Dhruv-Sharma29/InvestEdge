@@ -1,28 +1,46 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AuthPage, PortfoliosPage, TransactionsView } from './account.jsx'
 import { Legend, LineChart, PairedBars, SegmentedBar, Sparkline } from './charts.jsx'
 import * as f from './format.js'
+import { api, Card, Signed, Tile, TypePill } from './ui.jsx'
 
 // Validated categorical order (dark surface). Slots are assigned in this order, never cycled.
 const SLOTS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263']
-const C = { value: SLOTS[0], cost: '#9c9c9c', drawdown: '#eb6263', weight: SLOTS[0], risk: SLOTS[1] }
-const VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk'], ['news', 'News']]
+const C = { value: SLOTS[0], cost: '#9c9c9c', drawdown: '#eb6263', weight: SLOTS[0], risk: SLOTS[1], cash: '#5e5e5e' }
+const BASE_VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk']]
+const DEMO_VIEWS = [...BASE_VIEWS, ['news', 'News']]
+const PORTFOLIO_VIEWS = [...BASE_VIEWS, ['transactions', 'Transactions']]
+const PAGES = { login: 'Sign in', register: 'Create account', portfolios: 'Portfolios' }
 const RANGES = [['1M', 30], ['3M', 91], ['6M', 182], ['1Y', 365], ['All', Infinity]]
 const REFRESH_MS = 15_000
 
-function useHashView() {
-  const read = () => location.hash.replace('#/', '') || 'overview'
-  const [view, setView] = useState(read)
+// #/overview (demo), #/p/12/holdings (a portfolio), #/login, #/register, #/portfolios
+function parseHash() {
+  const [a, b, c] = location.hash.replace(/^#\/?/, '').split('/')
+  if (PAGES[a]) return { page: a }
+  if (a === 'p' && /^\d+$/.test(b ?? '')) {
+    return { page: 'dash', pid: Number(b), view: PORTFOLIO_VIEWS.some(([k]) => k === c) ? c : 'overview' }
+  }
+  return { page: 'dash', pid: null, view: DEMO_VIEWS.some(([k]) => k === a) ? a : 'overview' }
+}
+
+function useRoute() {
+  const [route, setRoute] = useState(parseHash)
   useEffect(() => {
-    const on = () => setView(read())
+    const on = () => setRoute(parseHash())
     addEventListener('hashchange', on)
     return () => removeEventListener('hashchange', on)
   }, [])
-  return VIEWS.some(([k]) => k === view) ? view : 'overview'
+  return route
 }
 
 function usePoll(url, ms) {
   const [state, setState] = useState({ data: null, error: null, loading: true, updated: null })
+  const [nonce, setNonce] = useState(0)
+  const reload = useCallback(() => setNonce((n) => n + 1), [])
   useEffect(() => {
+    if (!url) return setState({ data: null, error: null, loading: false, updated: null })
+    setState((s) => (s.url === url ? s : { data: null, error: null, loading: true, updated: null, url }))
     let alive = true
     let timer
     let first = true
@@ -32,12 +50,10 @@ function usePoll(url, ms) {
         first = false
         setState((s) => ({ ...s, loading: true }))
         try {
-          const res = await fetch(url)
-          const body = await res.json()
-          if (!res.ok) throw new Error(body.error?.message || res.statusText)
-          if (alive) setState({ data: body, error: null, loading: false, updated: new Date() })
+          const body = await api('GET', url)
+          if (alive) setState({ data: body, error: null, status: 200, loading: false, updated: new Date(), url })
         } catch (e) {
-          if (alive) setState((s) => ({ ...s, error: e.message, loading: false }))
+          if (alive) setState((s) => ({ ...s, error: e.message, status: e.status, loading: false }))
         }
       }
       if (alive && ms) timer = setTimeout(load, ms)
@@ -46,8 +62,8 @@ function usePoll(url, ms) {
     document.addEventListener('visibilitychange', onVisible)
     load()
     return () => { alive = false; clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible) }
-  }, [url, ms])
-  return state
+  }, [url, ms, nonce])
+  return { ...state, reload }
 }
 
 // ---------- small pieces ----------
@@ -62,32 +78,6 @@ function Delta({ value, pct, suffix }) {
   )
 }
 
-function Tile({ label, value, sub, tone }) {
-  return (
-    <div className="tile">
-      <div className="tile-label">{label}</div>
-      <div className={`tile-value ${tone ?? ''}`}>{value}</div>
-      {sub && <div className="tile-sub">{sub}</div>}
-    </div>
-  )
-}
-
-function Card({ title, aside, children, className = '' }) {
-  return (
-    <section className={`card ${className}`}>
-      {(title || aside) && (
-        <div className="card-head">
-          <h2>{title}</h2>
-          {aside}
-        </div>
-      )}
-      {children}
-    </section>
-  )
-}
-
-const Signed = ({ v, fmt = f.signedMoney }) => <span className={`num ${f.tone(v)}`}>{fmt(v)}</span>
-
 function Logo() {
   return (
     <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
@@ -100,11 +90,12 @@ function Logo() {
 
 // ---------- views ----------
 
-function Overview({ p }) {
+function Overview({ p, prefix }) {
   const t = p.totals
   const [range, setRange] = useState('All')
   const days = RANGES.find(([k]) => k === range)[1]
   const inRange = (rows) => {
+    if (!rows.length) return rows
     const end = Date.parse(rows.at(-1).date)
     return rows.filter((d) => end - Date.parse(d.date) <= days * 86_400_000)
   }
@@ -114,6 +105,7 @@ function Overview({ p }) {
   const perf = useMemo(() => {
     if (!bench) return []
     const rows = inRange(bench.performance)
+    if (!rows.length) return []
     const [p0, b0] = [rows[0].portfolio, rows[0].benchmark]
     return rows.map((d) => ({ date: d.date, portfolio: (1 + d.portfolio) / (1 + p0) - 1, benchmark: (1 + d.benchmark) / (1 + b0) - 1 }))
   }, [bench, range])
@@ -121,10 +113,11 @@ function Overview({ p }) {
 
   // Bar order and color slots follow the fixed sector order, counting only sectors held,
   // so neighbors in the bar are always neighbors in the validated palette.
-  const parts = p.sectorOrder
-    .map((name) => p.sectors.find((s) => s.sector === name))
-    .filter(Boolean)
+  // Cash is not a sector: it gets a neutral gray and takes no palette slot.
+  const held = p.sectorOrder.map((name) => p.sectors.find((s) => s.sector === name)).filter(Boolean)
+  const parts = held.filter((s) => s.sector !== 'Cash')
     .map((s, i) => ({ label: s.sector, value: s.value, color: SLOTS[i % SLOTS.length] }))
+    .concat(held.filter((s) => s.sector === 'Cash').map((s) => ({ label: 'Cash', value: s.value, color: C.cash })))
   const bySym = Object.fromEntries(p.holdings.map((h) => [h.symbol, h]))
 
   return (
@@ -134,14 +127,17 @@ function Overview({ p }) {
           <div className="eyebrow">Portfolio value</div>
           <div className="hero">{f.money(t.value)}</div>
           <Delta value={t.dayChange} pct={t.dayChangePct} suffix="today" />
+          <div className="muted small hero-sub">{f.money0(t.holdingsValue)} invested · {f.money0(t.cash)} cash</div>
         </div>
       </div>
 
-      <div className="tiles">
-        <Tile label="Unrealized P&L" value={<Signed v={t.unrealized} />} sub={`${f.signedPct(t.unrealizedPct)} on cost`} />
-        <Tile label="Realized P&L" value={<Signed v={t.realized} />} sub="Closed lots, FIFO" />
-        <Tile label="Cost basis" value={f.money(t.cost)} sub={`${t.positions} open positions`} />
-        <Tile label="Time-weighted return" value={<Signed v={p.risk.totalReturn} fmt={f.signedPct} />} sub="Price moves only; buying in isn't a gain" />
+      <div className="tiles tiles-5">
+        <Tile label="Unrealized P&L" value={<Signed v={t.unrealized} />} sub={`${f.signedPct(t.unrealizedPct)} on ${f.money0(t.cost)} cost`} />
+        <Tile label="Realized P&L" value={<Signed v={t.realized} />} sub="Closed lots, FIFO, after fees" />
+        <Tile label="Income and costs" value={<Signed v={t.dividends - t.fees} />} sub={`${f.money0(t.dividends)} dividends · ${f.money0(t.fees)} fees`} />
+        <Tile label="Time-weighted return" value={<Signed v={p.risk.totalReturn} fmt={f.signedPct} />} sub="Your picks, ignoring when money went in" />
+        <Tile label="Money-weighted return" value={t.mwr == null ? '—' : <Signed v={t.mwr} fmt={f.signedPct} />}
+          sub={t.mwr == null ? 'Not enough history yet' : t.mwrAnnualized ? 'Per year, counting your timing' : 'Since the start, counting your timing'} />
       </div>
 
       <div className="filters" role="group" aria-label="Chart range">
@@ -151,14 +147,20 @@ function Overview({ p }) {
       </div>
 
       <Card
-        title="Value vs cost basis"
-        aside={<Legend items={[{ label: 'Market value', color: C.value }, { label: 'Cost basis', color: C.cost }]} />}
+        title="Value vs money put in"
+        aside={<Legend items={[{ label: 'Portfolio value', color: C.value }, { label: 'Net contributions', color: C.cost }]} />}
       >
-        <LineChart
-          data={series} height={280} label="Portfolio market value and cost basis over time"
-          series={[{ key: 'value', label: 'Market value', color: C.value }, { key: 'cost', label: 'Cost basis', color: C.cost, width: 1.5 }]}
-          yFormat={f.moneyCompact} tipFormat={f.money0}
-        />
+        {series.length > 1 ? (
+          <LineChart
+            data={series} height={280} label="Portfolio value and net contributions over time"
+            series={[{ key: 'value', label: 'Portfolio value', color: C.value }, { key: 'contributions', label: 'Net contributions', color: C.cost, width: 1.5 }]}
+            yFormat={f.moneyCompact} tipFormat={f.money0}
+          />
+        ) : <p className="muted">Not enough price history for a chart yet.</p>}
+        <p className="muted small note">
+          Net contributions are deposits minus withdrawals. The gap between the lines is what the portfolio has earned.
+          {t.autoFunded > 0.005 && ` ${f.money0(t.autoFunded)} of it is buys with no recorded deposit, counted as deposits.`}
+        </p>
       </Card>
 
       {bench && (
@@ -215,7 +217,7 @@ function Overview({ p }) {
         </Card>
       </div>
 
-      <Card title="Recent activity" aside={<a className="link" href="#/activity">All activity →</a>}>
+      <Card title="Recent activity" aside={<a className="link" href={`${prefix}activity`}>All activity →</a>}>
         <ActivityTable rows={p.activity.slice(0, 5)} />
       </Card>
     </>
@@ -288,16 +290,16 @@ function ActivityTable({ rows }) {
     <div className="table-wrap">
       <table>
         <thead>
-          <tr><th>Date</th><th>Side</th><th>Symbol</th><th className="r">Qty</th><th className="r">Price</th><th className="r">Amount</th><th className="r">Realized</th></tr>
+          <tr><th>Date</th><th>Type</th><th>Symbol</th><th className="r">Qty</th><th className="r">Price</th><th className="r">Amount</th><th className="r">Realized</th></tr>
         </thead>
         <tbody>
           {rows.map((a, i) => (
             <tr key={i}>
               <td className="num">{f.date(a.date)}</td>
-              <td><span className={`pill ${a.side.toLowerCase()}`}>{a.side === 'BUY' ? 'Buy' : 'Sell'}</span></td>
-              <td className="sym">{a.symbol}</td>
-              <td className="r num">{f.qty(a.qty)}</td>
-              <td className="r num">{f.money(a.price)}</td>
+              <td><TypePill type={a.side} /></td>
+              <td className="sym">{a.symbol || <span className="muted">—</span>}</td>
+              <td className="r num">{a.qty == null ? <span className="muted">—</span> : f.qty(a.qty)}</td>
+              <td className="r num">{a.price == null ? <span className="muted">—</span> : f.money(a.price)}</td>
               <td className="r num">{f.money(a.amount)}</td>
               <td className="r">{a.realized == null ? <span className="muted">—</span> : <Signed v={a.realized} />}</td>
             </tr>
@@ -310,16 +312,18 @@ function ActivityTable({ rows }) {
 
 function Activity({ p }) {
   const sells = p.activity.filter((a) => a.side === 'SELL')
+  const buys = p.activity.filter((a) => a.side === 'BUY')
   const wins = sells.filter((a) => a.realized > 0).length
+  const t = p.totals
   return (
     <>
       <div className="tiles">
-        <Tile label="Realized P&L" value={<Signed v={p.totals.realized} />} sub="Matched oldest lots first" />
-        <Tile label="Trades" value={p.activity.length} sub={`${p.activity.length - sells.length} buys · ${sells.length} sells`} />
+        <Tile label="Realized P&L" value={<Signed v={t.realized} />} sub="Matched oldest lots first, after fees" />
+        <Tile label="Trades" value={buys.length + sells.length} sub={`${buys.length} buys · ${sells.length} sells`} />
         <Tile label="Winning sells" value={sells.length ? f.pct(wins / sells.length, 0) : '—'} sub={`${wins} of ${sells.length}`} />
-        <Tile label="Capital deployed" value={f.money0(p.activity.filter((a) => a.side === 'BUY').reduce((s, a) => s + a.amount, 0))} sub="Sum of all buys" />
+        <Tile label="Net contributions" value={f.money0(t.netContributions)} sub="Deposits minus withdrawals" />
       </div>
-      <Card title="Trade log"><ActivityTable rows={p.activity} /></Card>
+      <Card title="Activity"><ActivityTable rows={p.activity} /></Card>
     </>
   )
 }
@@ -400,58 +404,149 @@ function News() {
 
 // ---------- shell ----------
 
+function Dashboard({ route, p, poll, onChanged }) {
+  const { view, pid } = route
+  if (view === 'transactions') return <TransactionsView pid={pid} onChanged={onChanged} />
+  if (view === 'news') return <News />
+  if (!p) return null
+  if (p.empty) {
+    return (
+      <Card title="Nothing to analyze yet">
+        <div className="empty">
+          <p className="muted">This portfolio has no transactions. Add some, or import a CSV, and the analytics appear here.</p>
+          <p><a className="btn primary" href={`#/p/${pid}/transactions`}>Go to transactions</a></p>
+        </div>
+      </Card>
+    )
+  }
+  return (
+    <>
+      {poll.error && <div className="banner">Couldn't refresh ({poll.error}). Showing the last good data.</div>}
+      {view === 'overview' && <Overview p={p} prefix={pid ? `#/p/${pid}/` : '#/'} />}
+      {view === 'holdings' && <Holdings p={p} />}
+      {view === 'activity' && <Activity p={p} />}
+      {view === 'risk' && <Risk p={p} />}
+    </>
+  )
+}
+
 export default function App() {
-  const view = useHashView()
-  const { data: p, error, loading, updated } = usePoll('/api/v1/demo/portfolio', REFRESH_MS)
-  const title = VIEWS.find(([k]) => k === view)[1]
+  const route = useRoute()
+  const [user, setUser] = useState(undefined) // undefined while checking, null when signed out
+  const [portfolios, setPortfolios] = useState([])
+
+  const loadPortfolios = useCallback(() => api('GET', '/api/v1/portfolios').then((r) => setPortfolios(r.portfolios)), [])
+  useEffect(() => {
+    api('GET', '/api/v1/auth/me').then((r) => setUser(r.user), () => setUser(null))
+  }, [])
+  useEffect(() => { if (user) loadPortfolios().catch(() => {}) }, [user, loadPortfolios])
+
+  const isDash = route.page === 'dash'
+  const url = !isDash || route.view === 'news' || route.view === 'transactions' ? null
+    : route.pid ? `/api/v1/portfolios/${route.pid}/analytics` : '/api/v1/demo/portfolio'
+  const poll = usePoll(url, REFRESH_MS)
+  const p = poll.data
+
+  const current = route.pid ? portfolios.find((x) => x.id === route.pid) : null
+  const views = route.pid ? PORTFOLIO_VIEWS : DEMO_VIEWS
+  const viewTitle = isDash ? views.find(([k]) => k === route.view)[1] : PAGES[route.page]
+  const title = isDash && route.pid ? `${current?.name ?? 'Portfolio'} · ${viewTitle}` : viewTitle
   useEffect(() => { document.title = `${title} · InvestEdge` }, [title])
+
+  // Signed-out visitors on a private page go to sign in; signed-in ones don't need the auth pages.
+  // Reads the live hash, not route state, so a sign-out that already moved to the demo isn't bounced to sign in.
+  const needsAuth = route.page === 'portfolios' || (isDash && route.pid)
+  useEffect(() => {
+    const live = parseHash()
+    if (user === null && (live.page === 'portfolios' || live.pid)) location.hash = '#/login'
+    if (user && (route.page === 'login' || route.page === 'register')) location.hash = '#/portfolios'
+  }, [user, needsAuth, route.page])
+
+  const signOut = async () => {
+    await api('POST', '/api/v1/auth/logout').catch(() => {})
+    location.hash = '#/overview'
+    setUser(null)
+    setPortfolios([])
+  }
+  const prefix = route.pid ? `#/p/${route.pid}/` : '#/'
 
   return (
     <div className="shell">
       <aside className="side">
         <a className="brand" href="#/overview"><Logo /><span>InvestEdge</span></a>
-        <nav>
-          {VIEWS.map(([k, label]) => (
-            <a key={k} href={`#/${k}`} className={k === view ? 'on' : ''} aria-current={k === view ? 'page' : undefined}>{label}</a>
+        {user && (
+          <div className="switcher">
+            <label htmlFor="portfolio-switch" className="eyebrow">Portfolio</label>
+            <select id="portfolio-switch" value={route.pid ?? ''} onChange={(e) => {
+              location.hash = e.target.value ? `#/p/${e.target.value}/overview` : '#/overview'
+            }}>
+              <option value="">Demo portfolio</option>
+              {portfolios.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </div>
+        )}
+        <nav aria-label="Views">
+          {views.map(([k, label]) => (
+            <a key={k} href={`${prefix}${k}`} className={isDash && k === route.view ? 'on' : ''}
+              aria-current={isDash && k === route.view ? 'page' : undefined}>{label}</a>
           ))}
         </nav>
+        <div className="account">
+          {user ? (
+            <>
+              <a href="#/portfolios" className={route.page === 'portfolios' ? 'on' : ''}>Manage portfolios</a>
+              <div className="muted small ellipsis" title={user.email}>{user.email}</div>
+              <button className="btn small-btn" onClick={signOut}>Sign out</button>
+            </>
+          ) : user === null && (
+            <>
+              <a className="btn primary" href="#/register">Create account</a>
+              <a className="link" href="#/login">Sign in</a>
+            </>
+          )}
+        </div>
         <div className="side-foot muted small">C++ engine · Node API · React</div>
       </aside>
 
       <main className="main">
         <header className="top">
           <h1>{title}</h1>
-          <div className="top-meta">
-            {p && (p.source === 'demo'
-              ? <span className="badge warn" title={p.warning ?? 'No TWELVEDATA_API_KEY set'}><span aria-hidden="true">◆</span> Demo data · simulated prices</span>
-              : <span className="badge"><span className="dot" /> Live · Twelve Data</span>)}
-            {p && <span className="muted small">As of {f.date(p.asOf)}</span>}
-            {updated && <span className={`muted small ${loading ? 'pulse' : ''}`}>Updated {updated.toLocaleTimeString()}</span>}
-          </div>
+          {isDash && url && (
+            <div className="top-meta">
+              {p && !p.empty && (p.source === 'demo'
+                ? <span className="badge warn" title={p.warning ?? 'No TWELVEDATA_API_KEY set'}><span aria-hidden="true">◆</span> {route.pid ? 'Simulated prices' : 'Demo data · simulated prices'}</span>
+                : <span className="badge"><span className="dot" /> Live · Twelve Data</span>)}
+              {p?.asOf && <span className="muted small">As of {f.date(p.asOf)}</span>}
+              {poll.updated && <span className={`muted small ${poll.loading ? 'pulse' : ''}`}>Updated {poll.updated.toLocaleTimeString()}</span>}
+            </div>
+          )}
         </header>
 
-        {error && p && <div className="banner">Couldn't refresh ({error}). Showing the last good data.</div>}
-
-        {!p && error && (
-          <Card title="Can't reach the analytics API">
-            <p className="down">{error}</p>
-            <p className="muted">Build the engine with <code>make -C engine</code>, then start the API with <code>npm run dev</code> in <code>backend/</code>.</p>
-          </Card>
+        {(route.page === 'login' || route.page === 'register') && (
+          <AuthPage mode={route.page} onAuthed={(u) => { setUser(u); location.hash = '#/portfolios' }} />
         )}
-        {!p && !error && <p className="muted">Loading portfolio…</p>}
+        {route.page === 'portfolios' && user && <PortfoliosPage portfolios={portfolios} reload={loadPortfolios} />}
 
-        {p && (
+        {isDash && url && !p && poll.error && (
+          poll.status === 404
+            ? <Card title="Portfolio not found"><p className="muted">It may have been deleted. <a className="link" href="#/portfolios">Back to your portfolios</a></p></Card>
+            : poll.status !== 401 && (
+              <Card title="Can't reach the analytics API">
+                <p className="down">{poll.error}</p>
+                <p className="muted">Build the engine with <code>make -C engine</code>, then start the API with <code>npm run dev</code> in <code>backend/</code>.</p>
+              </Card>
+            )
+        )}
+        {isDash && url && !p && !poll.error && <p className="muted">Loading portfolio…</p>}
+
+        {isDash && (!route.pid || user) && (
           <div className="view">
-            {view === 'overview' && <Overview p={p} />}
-            {view === 'holdings' && <Holdings p={p} />}
-            {view === 'activity' && <Activity p={p} />}
-            {view === 'risk' && <Risk p={p} />}
-            {view === 'news' && <News />}
+            <Dashboard route={route} p={p} poll={poll} onChanged={() => { poll.reload(); loadPortfolios().catch(() => {}) }} />
           </div>
         )}
 
         <footer className="foot muted small">
-          {p?.source === 'demo' ? 'Prices are simulated for demonstration. ' : ''}For learning and analysis only, not investment advice.
+          {isDash && p?.source === 'demo' ? 'Prices are simulated for demonstration. ' : ''}For learning and analysis only, not investment advice.
         </footer>
       </main>
     </div>

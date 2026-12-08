@@ -50,7 +50,7 @@ export function createApp() {
   if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY)
   app.use(requestLog)
   app.use('/api', sameOriginJson)
-  app.use(express.json({ limit: '100kb' }))
+  app.use(express.json({ limit: '1mb' })) // room for a CSV import of a few thousand rows
 
   const v1 = express.Router()
   v1.get('/health', async (_req, res) => {

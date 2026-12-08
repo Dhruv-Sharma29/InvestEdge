@@ -92,4 +92,39 @@ RiskStats riskStats(const std::vector<double>& r) {
     return s;
 }
 
+// Howard Hinnant's days_from_civil.
+long daysFromCivil(const std::string& iso) {
+    long y = std::stol(iso.substr(0, 4));
+    unsigned m = std::stoul(iso.substr(5, 2)), d = std::stoul(iso.substr(8, 2));
+    y -= m <= 2;
+    long era = (y >= 0 ? y : y - 399) / 400;
+    unsigned yoe = static_cast<unsigned>(y - era * 400);
+    unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + static_cast<long>(doe) - 719468;
+}
+
+// Future-value form: every flow grown to the last day at rate g per span must equal endValue.
+// With money only flowing in, f(g) rises with g, so bisection finds the single root. Solving per
+// span rather than per year keeps short histories from overflowing.
+// ponytail: plain bisection, 200 steps; a sign change is required, so some mixed-flow cases report NaN.
+double moneyWeightedReturn(const std::vector<long>& days, const std::vector<double>& flows, double endValue) {
+    if (days.empty()) return std::nan("");
+    long T = days.back();
+    double span = static_cast<double>(T - days.front());
+    if (span < 1) return std::nan("");
+    auto f = [&](double g) {
+        double s = -endValue;
+        for (size_t i = 0; i < flows.size(); ++i) s += flows[i] * std::pow(1 + g, (T - days[i]) / span);
+        return s;
+    };
+    double lo = -0.9999, hi = 100, flo = f(lo), fhi = f(hi);
+    if (!(flo * fhi < 0)) return std::nan("");
+    for (int k = 0; k < 200; ++k) {
+        double mid = (lo + hi) / 2, fm = f(mid);
+        if ((fm < 0) == (flo < 0)) { lo = mid; flo = fm; } else hi = mid;
+    }
+    return (lo + hi) / 2;
+}
+
 } // namespace ie

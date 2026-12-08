@@ -1,11 +1,16 @@
 # InvestEdge
 
-A portfolio analytics dashboard. You give it a trade log, and a C++ engine
-replays it day by day to compute FIFO cost basis, realized and unrealized
-P&L, time-weighted returns and risk metrics. A Node API feeds the results
-to a React dashboard.
+A portfolio analytics dashboard. You keep a ledger of trades, deposits,
+dividends and fees, and a C++ engine replays it day by day to compute FIFO
+cost basis, realized and unrealized P&L, time- and money-weighted returns and
+risk metrics. A Node API with accounts and PostgreSQL feeds the results to a
+React dashboard.
 
-It runs with **zero setup and no API keys**. Without keys it uses a
+Try the public demo without an account, or sign up to keep your own
+portfolios: add transactions one by one or import a CSV (previewed,
+validated and de-duplicated before anything is saved), and export it back.
+
+It runs with **no API keys**. Without keys it uses a
 deterministic simulated market, clearly labeled in the UI. Add a Twelve Data
 key to use real daily closes.
 
@@ -20,13 +25,15 @@ key to use real daily closes.
 | Metric | How |
 |---|---|
 | Cost basis and realized P&L | **FIFO lot matching.** Each sell consumes the oldest open lots first (`std::deque` per symbol). Overselling is rejected. |
-| Time-weighted return | Each day's return uses the holdings at the previous close, so buying more shares never registers as a gain. |
+| Cash ledger | Sale proceeds and dividends stay in the portfolio as cash. A day that ends overdrawn (a buy with no recorded deposit) counts the shortfall as a deposit, so ledgers without cash records still work. |
+| Time-weighted return | `r = (V − deposits) / V_prev − 1` each day, with `V` including cash: deposits and withdrawals never count as gains, but fees and dividends do. |
+| Money-weighted return | IRR of the actual deposits and withdrawals, by bisection. Annualized only when the history covers a year, since annualizing a short period overstates it. |
 | Volatility, Sharpe, Sortino | Sample std. dev. of daily returns × √252; Sharpe with the risk-free rate at 0 (shown in the UI); Sortino counts only losing days as risk. |
 | Max drawdown | Running peak of the compounded return index. |
 | VaR and Expected Shortfall (95%) | Historical: the 5th-percentile daily return, and the average of the returns at or below it. |
 | Benchmark (S&P 500 via SPY) | Beta, Jensen's alpha, correlation, tracking error and information ratio, with both return series rebased to the selected range. |
 | Rolling volatility | 20-day sliding window with an O(1) Welford update. A running sum of squares was tried first; a unit test caught it losing precision. |
-| Share of risk | Weight × beta to the portfolio, per holding. Shows which positions drive the swings (in the demo, NVDA is 16% of the value but ~32% of the risk). |
+| Share of risk | Weight × beta to the portfolio, per holding. Shows which positions drive the swings (in the demo, NVDA is 15% of the value but ~32% of the risk). |
 | Top movers | Max- and min-heap over day change. |
 
 ## Architecture
@@ -68,7 +75,7 @@ Tests:
 
 ```bash
 npm test               # engine unit tests, Python cross-check, API typecheck and integration tests
-make -C engine check   # 14 metrics vs an independent Python implementation, to 1e-9
+make -C engine check   # 20 metrics vs an independent Python implementation, to 1e-9
 ```
 
 The API tests run against a real Postgres (`investedge_test`, created by the
@@ -83,8 +90,14 @@ roadmap and status are in [docs/plan.md](docs/plan.md).
 
 ## Use your own data
 
-- `backend/data/securities.csv`: `symbol,name,sector`
-- `backend/data/trades.csv`: `date,symbol,side,qty,price` (side is `BUY` or `SELL`)
+Create an account, make a portfolio, and add transactions or import a CSV with
+the columns `date,type,symbol,quantity,price,fee,amount,note`. Types are `BUY`,
+`SELL`, `DEPOSIT`, `WITHDRAWAL`, `DIVIDEND` and `FEE`. A sell that would exceed
+the shares held at that date is rejected, including one created by deleting or
+back-dating an earlier buy.
+
+Names and sectors come from `backend/data/securities.csv`; other tickers show
+as "Unclassified" until instrument lookup lands (Phase 3).
 
 Copy `backend/.env.example` to `backend/.env` and set `TWELVEDATA_API_KEY`
 for real daily closes, and `NEWSAPI_KEY` for headlines. With no news key, the
@@ -94,7 +107,8 @@ News page stays empty rather than showing invented headlines.
 
 - One currency (USD). Mixing USD and INR holdings needs FX conversion, which isn't built.
 - Daily closes only; "live" in demo mode is a simulated tick on the latest bar.
-- No cash balance, dividends, splits or fees in the ledger.
+- No stock splits yet, and dividends are entered by hand.
+- A symbol's price history must come from the provider; a ticker it doesn't know makes the whole portfolio fall back to simulated prices.
 - Twelve Data's free tier is rate-limited. Responses are cached for 15 minutes, so the first load with many symbols can be slow.
 - Not investment advice. Built for learning portfolio math and full-stack design.
 

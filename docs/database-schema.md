@@ -39,7 +39,31 @@ Index: `sessions (user_id)`.
 
 Constraint: `UNIQUE (user_id, name)`.
 
-## Coming next
+## transactions
 
-Phase 2 adds `transactions` (with `NUMERIC` quantities and prices, so money
-never goes through floating point), cash movements, dividends and fees.
+One ledger for everything that happens in a portfolio.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | BIGINT identity | primary key; also breaks ties within a day |
+| portfolio_id | BIGINT → portfolios | `ON DELETE CASCADE` |
+| type | `transaction_type` enum | `BUY`, `SELL`, `DEPOSIT`, `WITHDRAWAL`, `DIVIDEND`, `FEE` |
+| trade_date | DATE | |
+| symbol | TEXT | ticker pattern `^[A-Z][A-Z0-9.-]{0,11}$`; trades and dividends only |
+| quantity, price | NUMERIC(20, 8) | positive; trades only |
+| amount | NUMERIC(20, 4) | positive; cash types and dividends only |
+| fee | NUMERIC(20, 4) | default 0, not negative; nonzero only on trades |
+| note | TEXT | up to 500 characters |
+| created_at | TIMESTAMPTZ | |
+
+The `transaction_shape` check constraint enforces which columns each type
+uses, so a malformed row can't be stored even if the API had a bug. Money is
+`NUMERIC`, never floating point.
+
+Index: `transactions (portfolio_id, trade_date, id)`, which matches how the
+ledger is read and replayed.
+
+Not a constraint: "a sell never exceeds the shares held". It depends on the
+order of rows, so the API checks it with a window function, inside the same
+transaction as the change and with the portfolio row locked (`FOR UPDATE`) so
+two concurrent edits can't both pass.

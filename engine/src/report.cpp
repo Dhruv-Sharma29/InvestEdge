@@ -45,6 +45,7 @@ public:
     Json& key(const std::string& k) { pre(); raw(k); o_ << ':'; afterKey_ = true; return *this; }
     Json& num(double v) { pre(); if (std::isfinite(v)) o_ << v; else o_ << "null"; return *this; }
     Json& str(const std::string& s) { pre(); raw(s); return *this; }
+    Json& raw(const char* literal) { pre(); o_ << literal; return *this; }
     Json& kv(const std::string& k, double v) { return key(k).num(v); }
     Json& kv(const std::string& k, const std::string& v) { return key(k).str(v); }
     Json& kv(const std::string& k, const char* v) { return key(k).str(v); }
@@ -93,11 +94,20 @@ Input parseInput(std::istream& is) {
             need(3);
             in.securities.push_back({c[0], c[1], c[2]});
         } else if (section == "trades") {
-            need(5);
+            if (c.size() != 5) need(6); // fee column is optional
             if (c[2] != "BUY" && c[2] != "SELL") throw lineError(n, "side must be BUY or SELL");
-            Trade t{c[0], c[1], c[2] == "BUY", toNum(c[3], n), toNum(c[4], n)};
+            Trade t{c[0], c[1], c[2] == "BUY", toNum(c[3], n), toNum(c[4], n), c.size() == 6 ? toNum(c[5], n) : 0};
             if (t.qty <= 0 || t.price <= 0) throw lineError(n, "qty and price must be positive");
+            if (t.fee < 0) throw lineError(n, "fee must not be negative");
             in.trades.push_back(t);
+        } else if (section == "cash") {
+            need(4);
+            static const std::set<std::string> types = {"DEPOSIT", "WITHDRAWAL", "DIVIDEND", "FEE"};
+            if (!types.count(c[1])) throw lineError(n, "type must be DEPOSIT, WITHDRAWAL, DIVIDEND or FEE");
+            CashEvent e{c[0], c[1], c[2], toNum(c[3], n)};
+            if (e.amount <= 0) throw lineError(n, "amount must be positive");
+            if (e.type == "DIVIDEND" && e.symbol.empty()) throw lineError(n, "a dividend needs a symbol");
+            in.cash.push_back(e);
         } else if (section == "prices") {
             need(3);
             double v = toNum(c[2], n);
@@ -134,10 +144,14 @@ Input parseInput(std::istream& is) {
         if (!known.count(t.symbol)) throw std::runtime_error("trade for unknown symbol " + t.symbol);
         if (!in.closes.count(t.symbol)) throw std::runtime_error("no closes for " + t.symbol);
     }
+    for (auto& e : in.cash)
+        if (!e.symbol.empty() && !known.count(e.symbol)) throw std::runtime_error("cash event for unknown symbol " + e.symbol);
     if (!in.benchmark.empty() && !in.closes.count(in.benchmark))
         throw std::runtime_error("no closes for benchmark " + in.benchmark);
     std::stable_sort(in.trades.begin(), in.trades.end(),
                      [](const Trade& a, const Trade& b) { return a.date < b.date; });
+    std::stable_sort(in.cash.begin(), in.cash.end(),
+                     [](const CashEvent& a, const CashEvent& b) { return a.date < b.date; });
     return in;
 }
 
@@ -148,50 +162,99 @@ void writeReport(const Input& in, std::ostream& os) {
     std::map<std::string, const Security*> sec;
     for (auto& s : in.securities) sec[s.symbol] = &s;
 
-    // ---- Replay trades day by day ----
-    // Portfolio return on day i uses the holdings at the close of day i-1, so buying or
-    // selling never shows up as a gain or loss (cash flows are excluded).
+    // ---- Replay trades and cash day by day ----
+    // Everything dated on or before a price date happens at that day's close. Proceeds and
+    // dividends stay in the portfolio as cash. If a day ends with negative cash (a buy with no
+    // recorded deposit), the shortfall counts as a deposit, so portfolios without cash records
+    // still work. Daily return: r(t) = (V(t) - flow(t)) / V(t-1) - 1, where V includes cash and
+    // flow is net deposits, so contributions never count as gains but fees and dividends do.
     Ledger L;
-    size_t ti = 0;
-    std::vector<double> portRet;
-    std::vector<size_t> retIdx;
-    struct Point { std::string date; double value, cost; };
-    std::vector<Point> series;
-    struct Act { const Trade* t; double realized; };
-    std::vector<Act> activity;
-    auto apply = [&](const Trade& t) { activity.push_back({&t, L.apply(t)}); };
+    struct Ev { std::string date; const Trade* t; const CashEvent* c; };
+    std::vector<Ev> events;
+    for (auto& t : in.trades) events.push_back({t.date, &t, nullptr});
+    for (auto& c : in.cash) events.push_back({c.date, nullptr, &c});
+    std::stable_sort(events.begin(), events.end(), [](const Ev& a, const Ev& b) { return a.date < b.date; });
 
-    for (size_t i = 0; i < n; ++i) {
-        if (i > 0) {
-            double base = 0, gain = 0;
-            for (auto& [sym, lots] : L.lots()) {
-                double q = L.qty(sym);
-                base += q * px(sym, i - 1);
-                gain += q * (px(sym, i) - px(sym, i - 1));
-            }
-            if (base > 0) { portRet.push_back(gain / base); retIdx.push_back(i); }
+    struct Act { const Ev* e; double realized; };
+    std::vector<Act> activity;
+    std::map<std::string, double> dividendsBy;
+    double cash = 0, contributions = 0, autoFunded = 0, dividends = 0, fees = 0;
+    auto apply = [&](const Ev& e, double& flow) {
+        double realized = NaN;
+        if (e.t) {
+            const Trade& t = *e.t;
+            realized = L.apply(t);
+            cash += t.buy ? -(t.qty * t.price + t.fee) : t.qty * t.price - t.fee;
+            fees += t.fee;
+        } else {
+            const CashEvent& c = *e.c;
+            if (c.type == "DEPOSIT") { cash += c.amount; flow += c.amount; }
+            else if (c.type == "WITHDRAWAL") { cash -= c.amount; flow -= c.amount; }
+            else if (c.type == "DIVIDEND") { cash += c.amount; dividends += c.amount; dividendsBy[c.symbol] += c.amount; }
+            else { cash -= c.amount; fees += c.amount; }
         }
-        while (ti < in.trades.size() && in.trades[ti].date <= D[i]) apply(in.trades[ti++]);
-        double value = 0, cost = 0;
-        for (auto& [sym, lots] : L.lots()) { value += L.qty(sym) * px(sym, i); cost += L.cost(sym); }
-        if (value > 0 || !series.empty()) series.push_back({D[i], value, cost});
+        activity.push_back({&e, e.t && e.t->buy ? NaN : realized});
+    };
+    auto settle = [&](double& flow) { // end of day: fund any overdraft
+        if (cash < 0) { flow -= cash; autoFunded -= cash; cash = 0; }
+        contributions += flow;
+    };
+    auto holdingsAt = [&](size_t i) {
+        double v = 0;
+        for (auto& [sym, lots] : L.lots()) v += L.qty(sym) * px(sym, i);
+        return v;
+    };
+
+    size_t ei = 0;
+    std::vector<double> portRet, flowByDay(n, 0);
+    std::vector<size_t> retIdx;
+    struct Point { std::string date; double value, cost, contributions; };
+    std::vector<Point> series;
+    double prevV = 0;
+    for (size_t i = 0; i < n; ++i) {
+        double flow = 0;
+        while (ei < events.size() && events[ei].date <= D[i]) apply(events[ei++], flow);
+        settle(flow);
+        flowByDay[i] = flow;
+        double V = holdingsAt(i) + cash;
+        if (i > 0 && prevV > 1e-6) { portRet.push_back((V - flow) / prevV - 1); retIdx.push_back(i); }
+        prevV = V;
+        double cost = 0;
+        for (auto& [sym, lots] : L.lots()) cost += L.cost(sym);
+        if (V > 0 || !series.empty()) series.push_back({D[i], V, cost, contributions});
     }
-    while (ti < in.trades.size()) apply(in.trades[ti++]); // dated after the last close
+    { // dated after the last close: changes the totals, not the return history
+        double flow = 0;
+        while (ei < events.size()) apply(events[ei++], flow);
+        settle(flow);
+        flowByDay[last] += flow;
+    }
 
     // ---- Holdings ----
     struct H { std::string sym; double qty, cost, price, prev, value; };
     std::vector<H> hs;
-    double total = 0, totalCost = 0, dayChange = 0, realizedTotal = 0;
+    double holdingsValue = 0, totalCost = 0, dayChange = 0, realizedTotal = 0;
     for (auto& [sym, lots] : L.lots()) {
         double q = L.qty(sym);
         if (q <= 1e-9) continue;
         H h{sym, q, L.cost(sym), px(sym, last), px(sym, last - 1), q * px(sym, last)};
-        total += h.value;
+        holdingsValue += h.value;
         totalCost += h.cost;
         dayChange += q * (h.price - h.prev);
         hs.push_back(h);
     }
     std::sort(hs.begin(), hs.end(), [](const H& a, const H& b) { return a.value > b.value; });
+    const double total = holdingsValue + cash;
+
+    std::vector<long> flowDays;
+    std::vector<double> flows;
+    for (size_t i = 0; i < n; ++i)
+        if (flowByDay[i] != 0 || i == last) { flowDays.push_back(daysFromCivil(D[i])); flows.push_back(flowByDay[i]); }
+    // Under a year, report the period return instead of annualizing it (as GIPS requires).
+    double mwr = moneyWeightedReturn(flowDays, flows, total);
+    long span = flowDays.back() - flowDays.front();
+    bool mwrAnnualized = span >= 365;
+    if (mwrAnnualized) mwr = std::pow(1 + mwr, 365.0 / span) - 1;
 
     std::map<std::string, double> realizedBy;
     for (auto& r : L.realized()) { realizedBy[r.symbol] += r.proceeds - r.cost; realizedTotal += r.proceeds - r.cost; }
@@ -203,6 +266,7 @@ void writeReport(const Input& in, std::ostream& os) {
     for (auto& h : hs) sectors[sec.at(h.sym)->sector] += h.value;
     std::vector<std::pair<std::string, double>> sectorList(sectors.begin(), sectors.end());
     std::sort(sectorList.begin(), sectorList.end(), [](auto& a, auto& b) { return a.second > b.second; });
+    if (cash > 0.005) sectorList.push_back({"Cash", cash});
 
     // Top movers by day change: max-heap for gainers, min-heap for losers.
     auto dayPct = [](const H& h) { return h.price / h.prev - 1; };
@@ -223,10 +287,13 @@ void writeReport(const Input& in, std::ostream& os) {
     j.obj().kv("asOf", D[last]);
 
     j.key("totals").obj()
-        .kv("value", total).kv("cost", totalCost)
-        .kv("unrealized", total - totalCost)
-        .kv("unrealizedPct", totalCost > 0 ? total / totalCost - 1 : 0)
+        .kv("value", total).kv("holdingsValue", holdingsValue).kv("cash", cash).kv("cost", totalCost)
+        .kv("unrealized", holdingsValue - totalCost)
+        .kv("unrealizedPct", totalCost > 0 ? holdingsValue / totalCost - 1 : 0)
         .kv("realized", realizedTotal)
+        .kv("dividends", dividends).kv("fees", fees)
+        .kv("netContributions", contributions).kv("autoFunded", autoFunded)
+        .kv("mwr", mwr).key("mwrAnnualized").raw(mwrAnnualized ? "true" : "false")
         .kv("dayChange", dayChange)
         .kv("dayChangePct", total - dayChange > 0 ? dayChange / (total - dayChange) : 0)
         .kv("positions", static_cast<double>(hs.size()))
@@ -245,7 +312,7 @@ void writeReport(const Input& in, std::ostream& os) {
             .kv("qty", h.qty).kv("avgCost", h.cost / h.qty).kv("price", h.price).kv("prevClose", h.prev)
             .kv("dayChangePct", dayPct(h)).kv("value", h.value).kv("cost", h.cost)
             .kv("unrealized", h.value - h.cost).kv("unrealizedPct", h.value / h.cost - 1)
-            .kv("weight", weight).kv("realized", realizedBy[h.sym])
+            .kv("weight", weight).kv("realized", realizedBy[h.sym]).kv("dividends", dividendsBy[h.sym])
             .kv("annVol", rs.annVol).kv("maxDrawdown", rs.maxDrawdown)
             .kv("beta", beta).kv("riskShare", weight * beta); // shares of portfolio variance; sum ~ 1
         j.key("spark").arr();
@@ -265,7 +332,8 @@ void writeReport(const Input& in, std::ostream& os) {
     j.end('}');
 
     j.key("series").arr();
-    for (auto& p : series) j.obj().kv("date", p.date).kv("value", p.value).kv("cost", p.cost).end('}');
+    for (auto& p : series)
+        j.obj().kv("date", p.date).kv("value", p.value).kv("cost", p.cost).kv("contributions", p.contributions).end('}');
     j.end(']');
 
     const size_t W = 20;
@@ -305,12 +373,20 @@ void writeReport(const Input& in, std::ostream& os) {
         j.end(']').end('}');
     }
 
+    // Trades carry qty, price and fee; cash events carry only an amount. Absent fields are null.
     j.key("activity").arr();
     for (auto it = activity.rbegin(); it != activity.rend(); ++it) {
-        const Trade& t = *it->t;
-        j.obj().kv("date", t.date).kv("symbol", t.symbol).kv("side", t.buy ? "BUY" : "SELL")
-            .kv("qty", t.qty).kv("price", t.price).kv("amount", t.qty * t.price);
-        if (t.buy) j.key("realized").num(NaN); else j.kv("realized", it->realized);
+        const Ev& e = *it->e;
+        if (e.t) {
+            const Trade& t = *e.t;
+            j.obj().kv("date", t.date).kv("symbol", t.symbol).kv("side", t.buy ? "BUY" : "SELL")
+                .kv("qty", t.qty).kv("price", t.price).kv("fee", t.fee)
+                .kv("amount", t.qty * t.price + (t.buy ? t.fee : -t.fee)).kv("realized", it->realized);
+        } else {
+            const CashEvent& c = *e.c;
+            j.obj().kv("date", c.date).kv("symbol", c.symbol).kv("side", c.type)
+                .kv("qty", NaN).kv("price", NaN).kv("fee", NaN).kv("amount", c.amount).kv("realized", NaN);
+        }
         j.end('}');
     }
     j.end(']');

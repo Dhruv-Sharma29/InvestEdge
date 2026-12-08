@@ -9,7 +9,7 @@ constexpr double EPS = 1e-9;
 double Ledger::apply(const Trade& t) {
     auto& q = lots_[t.symbol];
     if (t.buy) {
-        q.push_back({t.qty, t.price});
+        q.push_back({t.qty, t.price + t.fee / t.qty});
         return 0;
     }
     if (qty(t.symbol) + EPS < t.qty)
@@ -24,8 +24,9 @@ double Ledger::apply(const Trade& t) {
         need -= take;
         if (lot.qty <= EPS) q.pop_front();
     }
-    realized_.push_back({t.date, t.symbol, t.qty, t.qty * t.price, cost});
-    return t.qty * t.price - cost;
+    double proceeds = t.qty * t.price - t.fee;
+    realized_.push_back({t.date, t.symbol, t.qty, proceeds, cost});
+    return proceeds - cost;
 }
 
 double Ledger::qty(const std::string& sym) const {

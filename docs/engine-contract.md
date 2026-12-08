@@ -14,8 +14,12 @@ Sections start with `#name`. The line after each marker is a header and is skipp
 symbol,name,sector
 AAPL,Apple Inc.,Technology
 #trades
-date,symbol,side,qty,price
-2025-12-02,AAPL,BUY,40,197.13
+date,symbol,side,qty,price,fee      (fee is optional per row; default 0)
+2025-12-02,AAPL,BUY,40,197.13,1
+#cash                 (optional)
+date,type,symbol,amount
+2025-12-01,DEPOSIT,,40000
+2026-02-13,DIVIDEND,AAPL,10.4
 #benchmark            (optional)
 symbol
 SPY
@@ -25,8 +29,9 @@ date,symbol,close
 ```
 
 Validation (all errors are fatal):
-- `side` is `BUY` or `SELL`; `qty`, `price` and `close` are positive, finite numbers.
-- Every traded symbol is in `#securities` and has prices; the benchmark has prices.
+- `side` is `BUY` or `SELL`; `qty`, `price` and `close` are positive, finite numbers; `fee` is not negative.
+- Cash `type` is `DEPOSIT`, `WITHDRAWAL`, `DIVIDEND` or `FEE`; `amount` is positive; a dividend names a symbol.
+- Every traded symbol is in `#securities` and has prices; a cash event's symbol, if any, is in `#securities`; the benchmark has prices.
 - At least two distinct price dates.
 - A sell may not exceed the open quantity at that point in the replay.
 - Commas inside fields are not supported (no CSV quoting).
@@ -38,8 +43,9 @@ Validation (all errors are fatal):
 | Date order | ISO `YYYY-MM-DD`, compared as strings. Trades are stably sorted by date. |
 | Missing bar | Carry the last close forward. |
 | Leading gap | Use the symbol's first known close (wrong for a mid-window IPO). |
-| Trade timing | Trades dated on or before a price date apply at that day's close. Trades after the last price date apply at the end. |
-| Cost basis | FIFO lots per symbol. |
+| Event timing | Trades and cash events dated on or before a price date apply at that day's close, trades and cash in input order (the API sends buys before sells within a day). Events after the last price date change the totals but not the return history. |
+| Cost basis | FIFO lots per symbol. A buy's fee is part of its lot cost; a sell's fee comes out of its proceeds. |
+| Cash | Sell proceeds and dividends add to cash; buys and fees take from it. If cash is negative at the end of a day, the shortfall is booked as a deposit (`autoFunded`) and cash is set to 0. |
 
 ## Methodology
 
@@ -47,7 +53,8 @@ Validation (all errors are fatal):
 
 | Output | Definition |
 |---|---|
-| Daily return | `Σ qᵢ(t−1)·(pᵢ(t) − pᵢ(t−1)) / Σ qᵢ(t−1)·pᵢ(t−1)`, using holdings at the previous close. Trades never count as returns (time-weighted). |
+| Daily return | `(V(t) − F(t)) / V(t−1) − 1`, where `V` is holdings at the close plus cash and `F` is that day's net deposits (including auto-funding). Skipped while `V(t−1)` is 0. Deposits never count as returns; fees, dividends and the gap between a fill and the close do. |
+| `mwr` | Money-weighted return: the rate `g` over the whole span at which `Σ F(t)·(1+g)^((T−t)/span) = V(T)`, by bisection. If the span is at least 365 days it is annualized, `(1+g)^(365/span) − 1`, and `mwrAnnualized` is true; shorter spans report `g` itself. `null` when no rate balances. |
 | `totalReturn` | `Π(1 + r) − 1` |
 | `annVol` | sample stdev (n − 1) of `r` × √252 |
 | `sharpe` | `mean(r) / stdev(r) × √252`, risk-free rate = 0 |
@@ -57,7 +64,8 @@ Validation (all errors are fatal):
 | `es95` | `−mean(sorted(r)[0 … ⌊0.05·(n−1)⌋])`, the average of the returns at or below the VaR return |
 | `rollingVol` | 20-day window, sample stdev × √252, sliding Welford update |
 | holding `beta` | `cov(rᵢ, r) / var(r)` over days the portfolio was invested |
-| holding `riskShare` | `weight × beta`; sums to about 1 |
+| holding `weight` | holding value / total value including cash |
+| holding `riskShare` | `weight × beta`; sums to about 1 (cash has beta 0) |
 | benchmark `beta` | `cov(r, b) / var(b)` |
 | benchmark `alpha` | `(mean(r) − beta·mean(b)) × 252` (Jensen's alpha, risk-free rate = 0) |
 | `correlation` | Pearson correlation of `r` and `b` |
@@ -66,15 +74,23 @@ Validation (all errors are fatal):
 
 ## Output (top level)
 
-`asOf`, `totals`, `holdings[]`, `sectors[]`, `movers`, `series[]`, `risk`
-(including `rollingVol[]` and `drawdown[]`), `benchmark` (only with a `#benchmark`
-section; includes `performance[]`), and `activity[]` (newest first; `realized` is
-`null` for buys). Numbers are printed with 10 significant digits; non-finite
+`asOf`, `totals`, `holdings[]`, `sectors[]` (plus a `Cash` entry when cash is
+held), `movers`, `series[]` (`value`, `cost` of open lots, cumulative
+`contributions`), `risk` (including `rollingVol[]` and `drawdown[]`), `benchmark`
+(only with a `#benchmark` section; includes `performance[]`), and `activity[]`
+(newest first; cash events have `side` set to their type and `qty`, `price`,
+`fee` and `realized` set to `null`; `realized` is also `null` for buys).
+
+`totals` holds `value` (holdings + cash), `holdingsValue`, `cash`, `cost`,
+`unrealized`, `unrealizedPct`, `realized`, `dividends`, `fees`,
+`netContributions`, `autoFunded`, `mwr`, `mwrAnnualized`, `dayChange`,
+`dayChangePct` and `positions`. Numbers are printed with 10 significant digits; non-finite
 values are printed as `null`.
 
 ## Verification
 
 - `make -C engine test`: unit tests with hand-derived expected values.
-- `make -C engine check`: compares 14 outputs against an independent Python
-  implementation (`tests/reference_check.py`) on a frozen fixture, to a relative
-  tolerance of 1e-9.
+- `make -C engine check`: compares 20 outputs, including the cash ledger and
+  MWR, against an independent Python implementation (`tests/reference_check.py`)
+  on a frozen fixture with fees, deposits, a withdrawal and dividends, to a
+  relative tolerance of 1e-9.
