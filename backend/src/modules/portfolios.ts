@@ -7,6 +7,7 @@ import { CURRENCIES } from '../market.ts'
 import { Checker, HttpError, idParam, notFound, PG_UNIQUE_VIOLATION } from '../http.ts'
 import { requireAuth } from './auth.ts'
 import type { SessionUser } from './auth.ts'
+import { alertsRouter } from './alerts.ts'
 import { snapshotsRouter } from './snapshots.ts'
 import { owned, transactionsRouter } from './transactions.ts'
 
@@ -79,4 +80,5 @@ portfoliosRouter.delete('/:id', async (req, res) => {
 // request says. The routes above scope their own queries by user.
 portfoliosRouter.use('/:id', owned)
 portfoliosRouter.use('/:id/snapshots', snapshotsRouter)
+portfoliosRouter.use('/:id/alerts', alertsRouter)
 portfoliosRouter.use('/:id', transactionsRouter)

@@ -188,6 +188,9 @@ th:last-child, td:last-child { padding-right: 0; }
 .pill.withdrawal { color: var(--warn); }
 .pill.dividend { color: #5b3fc4; }
 .pill.fee { color: var(--ink-2); }
+.pill.firing { color: var(--down); }
+.pill.ok { color: var(--up); }
+.pill.idle { color: var(--ink-2); }
 
 /* ---------- news and empty states ---------- */
 .news { list-style: none; margin: 0; padding: 0; display: grid; }

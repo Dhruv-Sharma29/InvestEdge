@@ -164,6 +164,10 @@ gunzip -c backups/investedge-YYYYMMDD-HHMMSS.sql.gz | docker compose -f compose.
   failures per 15 minutes per address and email, sign-up 10 per hour, the public demo lab 20 a
   minute, the public Ask InvestEdge 2 a minute and 20 a day; signed in, the lab 30 a minute, CSV import
   30 a minute and Ask InvestEdge 50 a day per account. A limited request gets 429 with `Retry-After`.
+- **Alerts.** The app checks every portfolio with alert rules each `ALERT_CHECK_MINUTES` (default
+  60) and logs one `alerts checked` line with the portfolio and new-firing counts; a portfolio whose
+  check fails logs `alert check failed` and the others still run. Run a single app instance: each
+  instance would run the checks (events stay single, but the engine work repeats).
 
 ## Updating
 

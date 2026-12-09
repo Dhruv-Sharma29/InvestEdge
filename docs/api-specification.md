@@ -72,6 +72,7 @@ the same time.
 | `POST /portfolios/:id/lab` | 30 a minute | account |
 | `POST /portfolios/:id/transactions/import` | 30 a minute (previews count) | account |
 | `POST /portfolios/:id/ask` | 50 a day | account |
+| `POST /portfolios/:id/alerts`, `POST /portfolios/:id/alerts/check` | 30 a minute each | account |
 
 Requests that fail validation still count. Behind a proxy, set `TRUST_PROXY` so
 the client address comes from `X-Forwarded-For`.
@@ -227,6 +228,40 @@ values differ (`match: false` after an engine change that moved the numbers).
 minor version still matches if its numbers do.
 A snapshot from another contract major isn't re-run: `match` is false and
 `reason` says why.
+
+## Alerts (sign-in required)
+
+Rules under `/portfolios/:id/alerts`, checked against the portfolio's analytics
+when one is added, on `POST /alerts/check`, and every `ALERT_CHECK_MINUTES`
+(default 60) by the server. A rule logs an event when its condition starts to
+hold, not on every check while it holds, and re-arms once the condition clears.
+A row lock makes concurrent checks log a new firing once. At most 20 per
+portfolio; the same rule twice is a 409.
+
+| Kind | `threshold` | Fires when |
+|---|---|---|
+| `price_above`, `price_below` | price in the base currency; needs `symbol` from the ledger | the holding's latest close is above / below it |
+| `drawdown` | fraction, below 1 | the portfolio is further below its running peak |
+| `volatility` | fraction, up to 10 | the rolling (20-day) annualized volatility is above it |
+| `concentration` | fraction, below 1 | the largest holding's weight is above it |
+| `behind_benchmark` | fraction (0.03 is 3 pts), up to 10 | cumulative return trails the benchmark's by more |
+
+| Method | Path | Body | Success |
+|---|---|---|---|
+| GET | `/alerts` | none | 200 `{ rules: Rule[], events: Event[] }` (latest 50 events) |
+| POST | `/alerts` | `{ kind, threshold, symbol? }` | 201 `{ rule, rules, events }` after an immediate check; 400 per field; 409 duplicate or at the limit |
+| POST | `/alerts/check` | none | 200 `{ fired, rules, events }`, `fired` counting rules that started firing |
+| DELETE | `/alerts/:aid` | none | 204; the rule's events go with it |
+
+```json
+{ "id": 4, "kind": "concentration", "symbol": null, "threshold": 0.25, "firing": true, "lastValue": 0.31,
+  "lastCheckedAt": "2026-12-09T16:00:00.000Z", "createdAt": "2026-12-09T15:58:02.000Z" }
+{ "id": 9, "ruleId": 4, "firedAt": "2026-12-09T15:58:02.000Z", "asOf": "2026-12-08", "value": 0.31,
+  "message": "MSFT is 31.0% of the portfolio, above 25.0%" }
+```
+
+`lastValue` is null when the last check couldn't measure the rule (a price rule
+for a holding since sold, or no benchmark history yet); the firing state is kept.
 
 ## Market (sign-in required)
 

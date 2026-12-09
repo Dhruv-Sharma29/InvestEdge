@@ -9,7 +9,9 @@ React dashboard.
 Try the public demo without an account, or sign up to keep your own
 portfolios: add transactions one by one or import a CSV (previewed,
 validated and de-duplicated before anything is saved), and export it back.
-The Report view prints any portfolio to an A4 PDF: summary, benchmark, risk,
+Alerts watch a portfolio for a price level, a drawdown, rising volatility, one
+holding growing too large or falling behind the S&P 500, and log when each
+starts to hold. The Report view prints any portfolio to an A4 PDF: summary, benchmark, risk,
 holdings, activity and the engine version plus a SHA-256 of the exact engine
 input, so a saved snapshot can show which data produced it.
 

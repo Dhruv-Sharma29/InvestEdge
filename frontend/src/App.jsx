@@ -6,10 +6,11 @@ import { Ask } from './ask.jsx'
 import { Lab } from './lab.jsx'
 import { ActivityTable, api, Card, Signed, Tile } from './ui.jsx'
 import { Report } from './report.jsx'
+import { Alerts } from './alerts.jsx'
 
 const BASE_VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk'], ['lab', 'Lab'], ['ask', 'Ask'], ['report', 'Report']]
 const DEMO_VIEWS = [...BASE_VIEWS, ['news', 'News']]
-const PORTFOLIO_VIEWS = [...BASE_VIEWS, ['news', 'News'], ['transactions', 'Transactions'], ['snapshots', 'Snapshots']]
+const PORTFOLIO_VIEWS = [...BASE_VIEWS, ['news', 'News'], ['alerts', 'Alerts'], ['transactions', 'Transactions'], ['snapshots', 'Snapshots']]
 const PAGES = { login: 'Sign in', register: 'Create account', portfolios: 'Portfolios' }
 const RANGES = [['1M', 30], ['3M', 91], ['6M', 182], ['1Y', 365], ['All', Infinity]]
 const REFRESH_MS = 15_000
@@ -412,6 +413,7 @@ function Dashboard({ route, p, poll, onChanged, currency, name }) {
       {view === 'activity' && <Activity p={p} />}
       {view === 'risk' && <Risk p={p} />}
       {view === 'report' && <Report p={p} name={name} pid={pid} />}
+      {view === 'alerts' && <Alerts key={pid} pid={pid} p={p} />}
       {view === 'lab' && <Lab key={pid ?? 'demo'} url={pid ? `/api/v1/portfolios/${pid}/lab` : '/api/v1/demo/lab'} p={p} />}
     </>
   )

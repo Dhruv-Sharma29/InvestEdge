@@ -138,9 +138,11 @@ authRouter.get('/me/export', requireAuth, async (_req, res) => {
     pool.query('SELECT id, name, base_currency, created_at FROM portfolios WHERE user_id = $1 ORDER BY id', [user.id]),
   ])
   const ids = portfolios.map((p) => p.id)
-  const [{ rows: txs }, { rows: snaps }] = await Promise.all([
+  const [{ rows: txs }, { rows: snaps }, { rows: alerts }, { rows: fired }] = await Promise.all([
     pool.query(`SELECT portfolio_id, ${TX_COLS} FROM transactions WHERE portfolio_id = ANY($1) ORDER BY ${ENGINE_ORDER}`, [ids]),
     pool.query(`SELECT portfolio_id, ${SUMMARY}, report, context FROM analytics_snapshots WHERE portfolio_id = ANY($1) ORDER BY created_at`, [ids]),
+    pool.query('SELECT id, portfolio_id, kind, symbol, threshold, created_at FROM alert_rules WHERE portfolio_id = ANY($1) ORDER BY id', [ids]),
+    pool.query('SELECT rule_id, fired_at, as_of, value, message FROM alert_events WHERE portfolio_id = ANY($1) ORDER BY fired_at', [ids]),
   ])
   res.attachment('investedge-export.json').json({
     exportedAt: new Date().toISOString(),
@@ -152,6 +154,10 @@ authRouter.get('/me/export', requireAuth, async (_req, res) => {
         return tx
       }),
       snapshots: snaps.filter((s) => s.portfolio_id === p.id).map((s) => ({ ...summary(s), report: { ...s.context, ...s.report } })),
+      alerts: alerts.filter((a) => a.portfolio_id === p.id).map((a) => ({
+        kind: a.kind, symbol: a.symbol, threshold: a.threshold, createdAt: a.created_at,
+        fired: fired.filter((e) => e.rule_id === a.id).map(({ rule_id: _, ...e }) => e),
+      })),
     })),
   })
 })

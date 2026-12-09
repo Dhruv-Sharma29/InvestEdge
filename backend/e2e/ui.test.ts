@@ -82,6 +82,22 @@ test('sign up, create a portfolio, add and import transactions, see analytics', 
   await page.getByRole('cell', { name: 'JPM' }).first().waitFor()
 })
 
+test('add an alert that already holds, see it fire once, then delete it', async () => {
+  await nav('Alerts')
+  await page.getByText('No alerts yet').waitFor()
+  await page.getByLabel('Alert when').selectOption('concentration')
+  await page.getByLabel('Percent').fill('5')
+  await page.getByRole('button', { name: 'Add alert' }).click()
+  await page.getByText('Alert added. It already holds').waitFor()
+  await page.getByRole('cell', { name: 'A holding above 5.0% of the portfolio', exact: true }).waitFor()
+  await page.getByText('Firing', { exact: true }).waitFor()
+  await page.getByText(/of the portfolio, above 5\.0%$/).waitFor()
+  await page.getByRole('button', { name: 'Check now' }).click()
+  await page.getByText('Checked. Nothing new.').waitFor()
+  await page.getByRole('button', { name: 'Delete alert: A holding above 5.0% of the portfolio' }).click()
+  await page.getByText('No alerts yet').waitFor()
+})
+
 test('a session that ends elsewhere sends the next navigation to sign in, with nothing stale left', async () => {
   await nav('News')
   await page.getByRole('heading', { level: 2, name: 'News', exact: true }).waitFor()

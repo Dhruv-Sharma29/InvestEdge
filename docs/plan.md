@@ -98,6 +98,12 @@ Legend: ✅ done · 🔶 partial · ⬜ not started
 - ✅ Walkthrough recording: a script drives Chrome through the whole workflow with captions and records a video and screenshots against any running instance
 - ✅ Full workflow documented in [walkthrough.md](walkthrough.md): register → import → analyze → benchmark → simulate → ask a question → export, then account deletion
 
+### Alerts (module 7) ✅
+- ✅ Rules: price above or below, drawdown, rolling volatility, concentration, trailing the benchmark; at most 20 a portfolio, no duplicates
+- ✅ Edge-triggered: logged when a condition starts to hold, re-armed when it clears; a row lock keeps concurrent checks from logging twice (a test removes the lock and fails)
+- ✅ Checked on creation, on demand and on a server timer (`ALERT_CHECK_MINUTES`); in-app only, no email
+- ✅ Alerts view with status and history; included in the account export; deleted with the account
+
 ### Reporting (module 8) ✅
 - ✅ Report view: summary, value and benchmark charts, risk table with definitions, holdings, sectors and full activity on one sheet
 - ✅ PDF through the browser's print dialog, with A4 print styles (no PDF library or headless browser on the server); an e2e test prints it and checks the page count

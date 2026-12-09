@@ -156,7 +156,7 @@ async function bodyTx(body: unknown): Promise<Tx> {
 export const transactionsRouter = Router({ mergeParams: true })
 export const pidOf = (res: Response) => res.locals.portfolioId as number
 // Costly routes are limited per account, whichever portfolio they run on.
-const perUser = (_req: Request, res: Response) => String((res.locals.user as SessionUser).id)
+export const perUser = (_req: Request, res: Response) => String((res.locals.user as SessionUser).id)
 
 /** Middleware: 404 unless the signed-in user owns portfolio :id. mutate() checks again with the row locked. */
 export const owned = async (req: Request, res: Response, next: () => void) => {
