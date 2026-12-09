@@ -1,11 +1,10 @@
 // Saved analytics for a portfolio. Each snapshot keeps the exact engine input, prices included,
 // beside the output, so it can be re-run later: same input and engine version must give the same
 // report, byte for byte. Mounted under /portfolios/:id/snapshots after the ownership check.
-import { createHash } from 'node:crypto'
 import { promisify } from 'node:util'
 import { gunzip, gzip } from 'node:zlib'
 import { Router } from 'express'
-import { CONTRACT, runChecked } from '../analytics.ts'
+import { CONTRACT, runChecked, sha256 } from '../analytics.ts'
 import { pool } from '../db.ts'
 import { Checker, HttpError, idParam, notFound } from '../http.ts'
 import { analyzePortfolio, pidOf } from './transactions.ts'
@@ -13,7 +12,6 @@ import { analyzePortfolio, pidOf } from './transactions.ts'
 const zip = promisify(gzip)
 const unzip = promisify(gunzip)
 const MAX_PER_PORTFOLIO = 50
-const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
 
 export const SUMMARY = `id, created_at, note, contract, engine_version, input_sha256,
   report->>'asOf' AS as_of, (report->'totals'->>'value')::float8 AS value, context->>'source' AS source,
@@ -71,7 +69,7 @@ snapshotsRouter.post('/', async (req, res) => {
 // The saved report, shaped like GET /analytics.
 snapshotsRouter.get('/:sid', async (req, res) => {
   const r = await load(pidOf(res), idParam(req, 'sid'), `${SUMMARY}, report, context`)
-  res.json({ snapshot: summary(r), report: { ...r.context, ...r.report } })
+  res.json({ snapshot: summary(r), report: { ...r.context, ...r.report, inputSha256: r.input_sha256 } })
 })
 
 // The exact engine input, to run the engine by hand: engine/build/investedge-engine < input.csv

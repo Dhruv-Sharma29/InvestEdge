@@ -59,3 +59,28 @@ export function Field({ label, error, hint, children, id }) {
     </div>
   )
 }
+
+export function ActivityTable({ rows }) {
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Type</th><th>Symbol</th><th className="r">Qty</th><th className="r">Price</th><th className="r">Amount</th><th className="r">Realized</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((a, i) => (
+            <tr key={i}>
+              <td className="num">{f.date(a.date)}</td>
+              <td><TypePill type={a.side} /></td>
+              <td className="sym">{a.symbol || <span className="muted">—</span>}</td>
+              <td className="r num">{a.qty == null ? <span className="muted">—</span> : f.qty(a.qty)}</td>
+              <td className="r num">{a.price == null ? <span className="muted">—</span> : f.money(a.price)}</td>
+              <td className="r num">{f.money(a.amount)}</td>
+              <td className="r">{a.realized == null ? <span className="muted">—</span> : <Signed v={a.realized} />}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}

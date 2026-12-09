@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AccountCard, AuthPage, PortfoliosPage, TransactionsView, SnapshotsView } from './account.jsx'
-import { GRAPHITE, Legend, LineChart, PairedBars, SegmentedBar, SLOTS, Sparkline } from './charts.jsx'
+import { C, Legend, LineChart, PairedBars, SegmentedBar, SLOTS, Sparkline } from './charts.jsx'
 import * as f from './format.js'
 import { Ask } from './ask.jsx'
 import { Lab } from './lab.jsx'
-import { api, Card, Signed, Tile, TypePill } from './ui.jsx'
+import { ActivityTable, api, Card, Signed, Tile } from './ui.jsx'
+import { Report } from './report.jsx'
 
-const C = { value: SLOTS[0], cost: GRAPHITE, drawdown: '#b3261e', weight: SLOTS[0], risk: SLOTS[1], cash: '#b4bdcb' }
-const BASE_VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk'], ['lab', 'Lab'], ['ask', 'Ask']]
+const BASE_VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk'], ['lab', 'Lab'], ['ask', 'Ask'], ['report', 'Report']]
 const DEMO_VIEWS = [...BASE_VIEWS, ['news', 'News']]
 const PORTFOLIO_VIEWS = [...BASE_VIEWS, ['news', 'News'], ['transactions', 'Transactions'], ['snapshots', 'Snapshots']]
 const PAGES = { login: 'Sign in', register: 'Create account', portfolios: 'Portfolios' }
@@ -287,31 +287,6 @@ function Holdings({ p }) {
   )
 }
 
-function ActivityTable({ rows }) {
-  return (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr><th>Date</th><th>Type</th><th>Symbol</th><th className="r">Qty</th><th className="r">Price</th><th className="r">Amount</th><th className="r">Realized</th></tr>
-        </thead>
-        <tbody>
-          {rows.map((a, i) => (
-            <tr key={i}>
-              <td className="num">{f.date(a.date)}</td>
-              <td><TypePill type={a.side} /></td>
-              <td className="sym">{a.symbol || <span className="muted">—</span>}</td>
-              <td className="r num">{a.qty == null ? <span className="muted">—</span> : f.qty(a.qty)}</td>
-              <td className="r num">{a.price == null ? <span className="muted">—</span> : f.money(a.price)}</td>
-              <td className="r num">{f.money(a.amount)}</td>
-              <td className="r">{a.realized == null ? <span className="muted">—</span> : <Signed v={a.realized} />}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
 function Activity({ p }) {
   const sells = p.activity.filter((a) => a.side === 'SELL')
   const buys = p.activity.filter((a) => a.side === 'BUY')
@@ -411,7 +386,7 @@ function News({ url }) {
 
 // ---------- shell ----------
 
-function Dashboard({ route, p, poll, onChanged, currency }) {
+function Dashboard({ route, p, poll, onChanged, currency, name }) {
   const { view, pid } = route
   if (view === 'transactions') return <TransactionsView pid={pid} currency={currency} onChanged={onChanged} />
   if (view === 'snapshots') return <SnapshotsView pid={pid} />
@@ -436,6 +411,7 @@ function Dashboard({ route, p, poll, onChanged, currency }) {
       {view === 'holdings' && <Holdings p={p} />}
       {view === 'activity' && <Activity p={p} />}
       {view === 'risk' && <Risk p={p} />}
+      {view === 'report' && <Report p={p} name={name} pid={pid} />}
       {view === 'lab' && <Lab key={pid ?? 'demo'} url={pid ? `/api/v1/portfolios/${pid}/lab` : '/api/v1/demo/lab'} p={p} />}
     </>
   )
@@ -574,7 +550,7 @@ export default function App() {
 
         {isDash && (!route.pid || user) && (
           <div className="view">
-            <Dashboard route={route} p={p} poll={poll} currency={currency} onChanged={() => { poll.reload(); loadPortfolios().catch(() => {}) }} />
+            <Dashboard route={route} p={p} poll={poll} currency={currency} name={route.pid ? current?.name ?? 'Portfolio' : 'Demo portfolio'} onChanged={() => { poll.reload(); loadPortfolios().catch(() => {}) }} />
           </div>
         )}
 

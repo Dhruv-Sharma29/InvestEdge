@@ -6,6 +6,8 @@ import { dateShort, monthLabel } from './format.js'
 // Slot 1 is the ink-blue accent. Slots are assigned in this order, never cycled.
 export const SLOTS = ['#2747a8', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
 export const GRAPHITE = '#8a94a6' // neutral comparison line: benchmark, contributions, outer percentiles
+// What each recurring measure is drawn in, so the same measure looks the same on every view.
+export const C = { value: SLOTS[0], cost: GRAPHITE, drawdown: '#b3261e', weight: SLOTS[0], risk: SLOTS[1], cash: '#b4bdcb' }
 
 // White text on dark fills, ink on light ones (relative luminance of a #rrggbb color).
 const onFill = (hex) => {

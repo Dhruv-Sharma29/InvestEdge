@@ -98,6 +98,11 @@ Legend: ✅ done · 🔶 partial · ⬜ not started
 - ✅ Walkthrough recording: a script drives Chrome through the whole workflow with captions and records a video and screenshots against any running instance
 - ✅ Full workflow documented in [walkthrough.md](walkthrough.md): register → import → analyze → benchmark → simulate → ask a question → export, then account deletion
 
+### Reporting (module 8) ✅
+- ✅ Report view: summary, value and benchmark charts, risk table with definitions, holdings, sectors and full activity on one sheet
+- ✅ PDF through the browser's print dialog, with A4 print styles (no PDF library or headless browser on the server); an e2e test prints it and checks the page count
+- ✅ Reproducible: the report states the engine version, contract and SHA-256 of the engine input, the same hash a snapshot of that data stores
+
 ## Deliberately deferred
 
 Brokerage and trade execution, automated trading, autonomous recommendations,

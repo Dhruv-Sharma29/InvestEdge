@@ -244,7 +244,7 @@ is auto-funded.
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/demo/portfolio` | The engine report (see [engine-contract.md](engine-contract.md)) for the sample book, plus `source` (`demo` or `twelvedata`), `warning` (set when cached prices could not be refreshed), `baseCurrency`, `fx`, `sectorOrder` and `benchmarkLabel` |
+| GET | `/demo/portfolio` | The engine report (see [engine-contract.md](engine-contract.md)) for the sample book, plus `source` (`demo` or `twelvedata`), `warning` (set when cached prices could not be refreshed), `baseCurrency`, `fx`, `sectorOrder`, `benchmarkLabel` and `inputSha256` (SHA-256 of the exact engine input; a snapshot of the same data stores the same hash) |
 | POST | `/demo/ask` | Ask InvestEdge for the sample book (see [Ask InvestEdge](#ask-investedge)) |
 | POST | `/demo/lab` | The portfolio lab for the sample book (see [Portfolio lab](#portfolio-lab)) |
 | GET | `/demo/news` | Headlines for the holdings (shaped like `/portfolios/:id/news`, equal weights), or an empty list when no `NEWSAPI_KEY` is set |

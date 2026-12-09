@@ -6,6 +6,7 @@
 // base currency here, at each day's closing rate, before the engine runs, so the engine works in
 // one currency. Cost basis therefore uses the rate on the trade date, and unrealized gains include
 // currency moves, which is what an investor in that currency actually earned.
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { runEngine } from './engine.ts'
@@ -14,6 +15,7 @@ import { getCloses, lookupInstruments } from './market.ts'
 import type { Bar } from './market.ts'
 
 export const DATA = path.join(import.meta.dirname, '../data')
+export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
 const BENCHMARK = process.env.BENCHMARK_SYMBOL || 'SPY'
 const BENCHMARK_LABEL = process.env.BENCHMARK_LABEL || 'S&P 500 (SPY)'
 // The engine contract this API speaks (see engine/src/engine.hpp). A different major is refused.
@@ -162,7 +164,8 @@ export async function analyze(book: Book, lab?: Lab) {
   const asOf = closes.reduce((d, c) => (!c.symbol.includes('/') && c.date > d ? c.date : d), '')
   const rates = pairs.map((pair) => ({ pair, rate: rateOn(fx.get(pair)!, asOf), date: asOf }))
   const context = { source, warning, baseCurrency: base, fx: rates, sectorOrder, benchmarkLabel: BENCHMARK_LABEL }
-  return { response: { ...context, ...report }, context, report, input }
+  // inputSha256 names the exact engine input, so a report can be matched to a snapshot of the same data.
+  return { response: { ...context, ...report, inputSha256: sha256(input) }, context, report, input }
 }
 
 /** Runs the engine and checks it speaks our contract's major version. */

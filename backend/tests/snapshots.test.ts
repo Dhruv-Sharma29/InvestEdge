@@ -37,6 +37,7 @@ describe('analytics snapshots', () => {
     assert.match(s.engineVersion, /^\d+\.\d+\.\d+$/)
     assert.match(s.inputSha256, /^[0-9a-f]{64}$/)
     assert.equal(s.asOf, live.asOf)
+    assert.equal(s.inputSha256, live.inputSha256, 'a report names the same input as a snapshot of the same data')
 
     assert.deepEqual((await call('GET', snaps(), { cookie: alice })).json.snapshots.map((x: { id: number }) => x.id), [s.id])
     const saved = (await call('GET', `${snaps()}/${s.id}`, { cookie: alice })).json.report

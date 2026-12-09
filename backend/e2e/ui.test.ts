@@ -37,6 +37,20 @@ test('the demo works signed out, and each view replaces the last', async () => {
   await page.getByRole('heading', { name: 'Efficient frontier' }).waitFor()
 })
 
+test('the report names its engine input and prints to A4 pages without the app around it', async () => {
+  await nav('Report')
+  await h1('Report')
+  const { inputSha256 } = await (await fetch(`${base()}/api/v1/demo/portfolio`)).json()
+  await page.getByText(inputSha256).waitFor()
+  await page.emulateMedia({ media: 'print' })
+  assert.equal(await page.getByRole('navigation', { name: 'Views' }).isVisible(), false)
+  assert.equal(await page.getByRole('button', { name: 'Save as PDF' }).isVisible(), false)
+  const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1')
+  assert.ok(pdf.startsWith('%PDF-'))
+  assert.ok((pdf.match(/\/Type\s*\/Page[^s]/g) ?? []).length >= 2, 'summary, tables and method span several pages')
+  await page.emulateMedia({ media: 'screen' })
+})
+
 test('sign up, create a portfolio, add and import transactions, see analytics', async () => {
   await page.getByRole('link', { name: 'Create account' }).click()
   await page.getByLabel('Email').fill(EMAIL)

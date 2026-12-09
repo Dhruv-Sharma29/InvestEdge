@@ -271,3 +271,42 @@ td.wrap { white-space: normal; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- report: a sheet the width of A4's text block, so screen and print lay out alike ---------- */
+.report-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.report { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius); padding: 40px; max-width: 760px; width: 100%; }
+.report > * + * { margin-top: 28px; }
+.report-head h2 { font-size: 28px; font-weight: 600; margin: 4px 0 6px; }
+.report h3 { font-size: 17px; font-weight: 600; padding-bottom: 6px; margin-bottom: 10px; border-bottom: 1px solid var(--rule); }
+.report h4 { font-family: var(--serif); font-size: 14px; font-weight: 600; margin: 16px 0 4px; }
+.report-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 6px; margin-bottom: 10px; border-bottom: 1px solid var(--rule); }
+.report-row h3 { border: 0; padding: 0; margin: 0; }
+.report .tiles { --tile-bg: var(--sheet); }
+.report .tiles + .tiles { border-top: 0; }
+.report .tile { flex-basis: 140px; padding: 10px 12px; }
+.report .tile-value { font-size: 19px; }
+.report-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px 16px; margin: 0 0 12px; }
+.report-stats dt { font-size: 12px; color: var(--ink-2); }
+.report-stats dd { margin: 0; font-weight: 600; }
+.report table { font-size: 12px; }
+.report td { padding: 6px 8px; }
+.report td:first-child { padding-left: 0; }
+.report td:last-child { padding-right: 0; }
+.report tbody tr:last-child th { border-bottom: none; }
+.report tbody th { text-align: left; color: var(--ink); font-weight: 500; font-size: 12px; padding: 6px 8px 6px 0; white-space: nowrap; border-bottom: 1px solid var(--rule-soft); }
+.report-method ul { margin: 0 0 10px; padding-left: 18px; display: grid; gap: 6px; }
+.hash { word-break: break-all; font-size: 11px; }
+@media (max-width: 760px) { .report { padding: 20px 16px; } }
+
+@page { size: A4; margin: 14mm; }
+@media print {
+  :root { background: none; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .side, .top, .foot, .no-print, .banner { display: none !important; }
+  .shell, .main, .view { display: block; min-height: 0; padding: 0; max-width: none; }
+  .report { border: 0; padding: 0; max-width: none; }
+  .report-block, .report tr { break-inside: avoid; }
+  .report h3, .report-row, .report h4 { break-after: avoid; }
+  .report thead { display: table-header-group; }
+  tbody tr:hover { background: none; }
+}
