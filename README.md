@@ -97,13 +97,8 @@ The API tests run against a real Postgres (`investedge_test`, created by the
 compose file). A security suite checks every private route for a session and
 every portfolio route against another user, rate limits, CSRF guards, error
 bodies and account deletion. The end-to-end test signs up, builds a portfolio,
-downloads its data and deletes the account in a real browser. The API is described in
-[docs/api-specification.md](docs/api-specification.md) and the tables in
-[docs/database-schema.md](docs/database-schema.md).
-
-Every formula convention (annualization, VaR index, Sortino target and so on)
-is pinned down in [docs/engine-contract.md](docs/engine-contract.md). The
-roadmap and status are in [docs/plan.md](docs/plan.md).
+downloads its data and deletes the account in a real browser. What each layer
+proves is in [docs/testing.md](docs/testing.md).
 
 ## Use your own data
 
@@ -150,6 +145,25 @@ about 110 MB of RAM.
 - The lab assumes the last year of returns is representative; its optimized mixes and simulations describe that history and say nothing certain about the future.
 - Ask InvestEdge's number check catches figures that aren't in the engine output, not a wrong explanation built from the right figures.
 - Not investment advice. Built for learning portfolio math and full-stack design.
+
+The full risk register is in [docs/risks.md](docs/risks.md).
+
+## Documentation
+
+Start at the [docs index](docs/README.md). The main documents:
+
+| Doc | What it settles |
+|---|---|
+| [Charter](docs/charter.md) | The problem, scope, non-goals and success criteria |
+| [Architecture](docs/architecture.md) | Components, how an analysis runs, design decisions |
+| [Engine contract](docs/engine-contract.md) | Engine input and output, and the definition of every metric |
+| [API specification](docs/api-specification.md) | Routes, errors and rate limits |
+| [Database schema](docs/database-schema.md) | Tables, constraints and indexes |
+| [Security](docs/security.md) | Threats, controls and the tests that check them |
+| [Testing and validation](docs/testing.md) | Test layers, the Python reference and CI |
+| [Deployment](docs/deployment.md) | Running it on a free Google Cloud VM |
+| [Plan](docs/plan.md) | Phases and status |
+| [Risks and limitations](docs/risks.md) | What could mislead or fail, and what limits it |
 
 ## License
 

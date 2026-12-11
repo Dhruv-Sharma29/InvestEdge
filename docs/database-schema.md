@@ -102,3 +102,46 @@ Saved analytics, reproducible later (`004_analytics_snapshots.sql`).
 | context | JSONB | what the API adds: source, base currency, FX rates, labels, warning |
 
 Index: `(portfolio_id, created_at DESC)`.
+
+## alert_rules
+
+Conditions to watch on a portfolio (`005_alerts.sql`). At most 20 per
+portfolio, enforced by the API.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | BIGINT identity | primary key |
+| portfolio_id | BIGINT → portfolios | `ON DELETE CASCADE` |
+| kind | TEXT | `price_above`, `price_below`, `drawdown`, `volatility`, `concentration` or `behind_benchmark` (check constraint) |
+| symbol | TEXT | set for the two price kinds and only for them (check constraint) |
+| threshold | DOUBLE PRECISION | positive; a price in the base currency, or a fraction for the other kinds |
+| created_at | TIMESTAMPTZ | |
+| firing | BOOLEAN | whether the condition held at the last check; an event is logged only when this turns true |
+| last_value | DOUBLE PRECISION | the measured value at the last check; null when it couldn't be measured (holding sold, no benchmark) |
+| last_checked_at | TIMESTAMPTZ | |
+
+Unique index: `(portfolio_id, kind, coalesce(symbol, ''), threshold)`, so
+the same rule can't be added twice (the API answers 409).
+
+A check locks each rule row (`SELECT … FOR UPDATE`) before comparing and
+updating `firing`, so two checks running at once log a new firing once.
+
+## alert_events
+
+The history of firings.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | BIGINT identity | primary key |
+| rule_id | BIGINT → alert_rules | `ON DELETE CASCADE` |
+| portfolio_id | BIGINT → portfolios | `ON DELETE CASCADE` |
+| fired_at | TIMESTAMPTZ | |
+| as_of | DATE | the price date the check used |
+| value | DOUBLE PRECISION | the measured value |
+| message | TEXT | the sentence shown in the UI |
+
+Index: `(portfolio_id, fired_at DESC)`.
+
+Thresholds and measured values are `DOUBLE PRECISION`, not `NUMERIC`: they are
+compared with engine output, which is already floating point, and they are
+never added up as money.
