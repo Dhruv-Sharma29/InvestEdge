@@ -73,6 +73,8 @@ the same time.
 | `POST /portfolios/:id/transactions/import` | 30 a minute (previews count) | account |
 | `POST /portfolios/:id/ask` | 50 a day | account |
 | `POST /portfolios/:id/alerts`, `POST /portfolios/:id/alerts/check` | 30 a minute each | account |
+| `GET /portfolios/:id/report.pdf` | 6 a minute | account |
+| `GET /demo/report.pdf` | 3 a minute | client address |
 
 Requests that fail validation still count. Behind a proxy, set `TRUST_PROXY` so
 the client address comes from `X-Forwarded-For`.
@@ -229,6 +231,27 @@ minor version still matches if its numbers do.
 A snapshot from another contract major isn't re-run: `match` is false and
 `reason` says why.
 
+## Report PDF (sign-in required)
+
+`GET /portfolios/:id/report.pdf?from=YYYY-MM-DD` returns the Report view as
+an A4 PDF attachment, named `InvestEdge portfolio <id> report[ from <date>].pdf`.
+The server opens the app's own report page in headless Chrome as the
+requesting user and prints it, so the file matches what the browser's Save as
+PDF makes.
+
+`from` sets the start of the report period; leave it out for the full
+history. The period always ends at the latest price date.
+
+| Status | When |
+|---|---|
+| 200 | `application/pdf` |
+| 400 | `from` is not a real date (`{ "from": "Use a date as YYYY-MM-DD" }`), or the portfolio has no transactions |
+| 401, 404 | No session, or not your portfolio |
+| 503 | Another PDF is rendering (`Retry-After: 10`; one render at a time), or Chrome can't start on this server ("Use Save as PDF instead") |
+| 504 | The render took more than 20 seconds |
+
+The public `GET /demo/report.pdf` behaves the same for the sample book.
+
 ## Alerts (sign-in required)
 
 Rules under `/portfolios/:id/alerts`, checked against the portfolio's analytics
@@ -282,4 +305,5 @@ is auto-funded.
 | GET | `/demo/portfolio` | The engine report (see [engine-contract.md](engine-contract.md)) for the sample book, plus `source` (`demo` or `twelvedata`), `warning` (set when cached prices could not be refreshed), `baseCurrency`, `fx`, `sectorOrder`, `benchmarkLabel` and `inputSha256` (SHA-256 of the exact engine input; a snapshot of the same data stores the same hash) |
 | POST | `/demo/ask` | Ask InvestEdge for the sample book (see [Ask InvestEdge](#ask-investedge)) |
 | POST | `/demo/lab` | The portfolio lab for the sample book (see [Portfolio lab](#portfolio-lab)) |
+| GET | `/demo/report.pdf?from=YYYY-MM-DD` | The report for the sample book as a PDF (see [Report PDF](#report-pdf-sign-in-required)); `InvestEdge demo report[ from <date>].pdf` |
 | GET | `/demo/news` | Headlines for the holdings (shaped like `/portfolios/:id/news`, equal weights), or an empty list when no `NEWSAPI_KEY` is set |

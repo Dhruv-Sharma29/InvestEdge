@@ -95,12 +95,13 @@ deletes every account; the deployment guide warns about it.
 
 ### R9: Memory on a 1 GB VM *(medium likelihood, medium impact)*
 
-The stack idles at about 110 MB, but the lab's Monte Carlo and several engine
-runs at once take more.
+The stack idles at about 110 MB, but the lab's Monte Carlo, several engine
+runs at once and a report PDF (headless Chrome, about 160 MB more while it
+renders) take more.
 
-**Mitigation:** container memory limits (Postgres 256 MB, app 320 MB, Caddy
-64 MB), rate limits on the lab and Ask InvestEdge, and 1 GB of swap for the
-first image build.
+**Mitigation:** container memory limits (Postgres 256 MB, app 512 MB, Caddy
+64 MB), one PDF render at a time with a 20-second limit, rate limits on the
+lab, Ask InvestEdge and the PDF, and 1 GB of swap for the first image build.
 
 ### R10: Running more than one instance *(low likelihood, medium impact)*
 

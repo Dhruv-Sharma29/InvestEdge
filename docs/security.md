@@ -34,7 +34,9 @@ hardening is in [deployment.md](deployment.md).
 | Formula injection in exported CSV | Cells starting with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading `'` on export | `transactions.test.ts`: export imports back unchanged, formulas defused |
 | Oversized or malformed bodies | 1 MB limit (413), malformed JSON is 400 | `security.test.ts` |
 | Information leaks in errors | Error bodies carry a message and a request id, never a stack trace; no `X-Powered-By` | `security.test.ts` |
-| Running up API quota or CPU | Per-address and per-account rate limits on sign-up, sign-in, deletion, the lab, CSV import, alerts and Ask InvestEdge, with `Retry-After` | `security.test.ts` |
+| Running up API quota or CPU | Per-address and per-account rate limits on sign-up, sign-in, deletion, the lab, CSV import, alerts, Ask InvestEdge and the report PDF, with `Retry-After` | `security.test.ts` |
+| Exhausting memory with PDF renders | One render at a time (others get 503 with `Retry-After`), a 20-second limit per render, 6 a minute per account and 3 a minute per address on the demo | `report-pdf.test.ts` |
+| The PDF renderer reading someone else's report | Headless Chrome gets only the requester's own session cookie and opens the app's own report page, so the usual ownership checks apply; the `from` date is validated as a real calendar date before it goes into the URL | `report-pdf.test.ts`: date, session, ownership; e2e: the portfolio PDF as the signed-in user |
 | Prompt injection through Ask InvestEdge | The model sees only a fact sheet for a portfolio the caller owns and is told to treat the fact sheet and the question as data; it has no tools and no database access, so an injected instruction can at most change the wording of one answer | `ask.test.ts`: one request with this portfolio's facts only |
 | An invented number in an answer | Every number in an answer is checked against the fact sheet and flagged if missing | `ask.test.ts`, `npm --prefix backend run eval:ask` |
 | An unattended signed-in browser deletes the account | Deletion asks for the password again and is rate limited | `security.test.ts` |
@@ -81,6 +83,11 @@ on `localhost:5055` runs without them.
 No email address, password or user id is ever sent to a third party.
 
 ## Known gaps
+
+- **Chromium in the image.** It is a large program that only ever opens the
+  app's own page on `localhost`. Playwright starts it without Chromium's own
+  sandbox by default; the container (non-root user, memory limit) is the
+  boundary. Rebuild the image to pick up Chromium security updates.
 
 - **Rate limits reset on restart** and are per process. A determined client
   gets a fresh window after every deploy.

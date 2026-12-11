@@ -46,8 +46,8 @@ checks every number it says against them.
 
 ## Status
 
-Every planned phase, 0 to 8, is done, along with alerts (module 7) and printable
-reports (module 8). See [plan.md](plan.md) for the item-by-item status.
+Every planned phase, 0 to 8, is done, along with alerts (module 7), reports
+with a period choice and a one-click PDF (module 8), and a dark theme. See [plan.md](plan.md) for the item-by-item status.
 
 ## Conventions used in these docs
 

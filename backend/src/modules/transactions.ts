@@ -10,6 +10,7 @@ import { askQuestion, ASK_LAB, readQuestion } from '../ask.ts'
 import { parseCsv, toCsv } from '../csv.ts'
 import { getNews, lookupInstruments } from '../market.ts'
 import { pool } from '../db.ts'
+import { sendReportPdf } from '../pdf.ts'
 import { HttpError, idParam, notFound, rateLimit } from '../http.ts'
 import type { SessionUser } from './auth.ts'
 
@@ -305,6 +306,14 @@ transactionsRouter.post('/ask', rateLimit(50, 86_400_000, perUser), async (req, 
   const run = await analyzePortfolio(pidOf(res), ASK_LAB)
   if (!run) throw new HttpError(400, 'Add transactions before asking a question')
   res.json(await askQuestion(run.response, question))
+})
+
+// The Report view as a PDF, rendered by headless Chrome as this user (see pdf.ts).
+transactionsRouter.get('/report.pdf', rateLimit(6, 60_000, perUser), async (req, res) => {
+  const pid = pidOf(res)
+  const { rowCount } = await pool.query('SELECT 1 FROM transactions WHERE portfolio_id = $1 LIMIT 1', [pid])
+  if (!rowCount) throw new HttpError(400, 'Add transactions before making a report')
+  await sendReportPdf(req, res, `p/${pid}/report`, `InvestEdge portfolio ${pid} report`)
 })
 
 // Headlines about the companies still held, weighted by each one's share of the net cost.

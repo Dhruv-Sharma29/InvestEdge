@@ -106,8 +106,15 @@ Legend: ✅ done · 🔶 partial · ⬜ not started
 
 ### Reporting (module 8) ✅
 - ✅ Report view: summary, value and benchmark charts, risk table with definitions, holdings, sectors and full activity on one sheet
-- ✅ PDF through the browser's print dialog, with A4 print styles (no PDF library or headless browser on the server); an e2e test prints it and checks the page count
+- ✅ PDF through the browser's print dialog, with A4 print styles; an e2e test prints it and checks the page count
 - ✅ Reproducible: the report states the engine version, contract and SHA-256 of the engine input, the same hash a snapshot of that data stores
+- ✅ Report period: full history, year to date, last 12, 6 or 3 months, or a custom start, kept in the URL; period figures (gain, time-weighted return, benchmark return, realized P&L, dividends less fees, activity, charts) are measured from the last close on or before the start, and risk, holdings and sectors stay full history or as of today and say so
+- ✅ One-click PDF: `GET /portfolios/:id/report.pdf` and `/demo/report.pdf` render the Report view in headless Chrome as the requesting user; one render at a time, 20-second limit, Save as PDF kept as the fallback. Chromium takes the image from about 360 MB to about 1.4 GB
+
+### Dark mode ✅
+- ✅ Every color is a theme token; a sidebar switch picks System, Light or Dark (stored in `localStorage` as `ie-theme`, applied before the first render)
+- ✅ Its own chart palette, validated with the dataviz palette validator against the dark surface `#151c2b`, and text at 4.5:1 contrast or better on both backgrounds
+- ✅ Print and the PDF always use the light theme; an e2e test checks both
 
 ## Deliberately deferred
 

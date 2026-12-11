@@ -2,18 +2,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { dateShort, monthLabel } from './format.js'
 
-// Validated categorical order on the white sheet (dataviz validator, light mode, adjacent pairs).
-// Slot 1 is the ink-blue accent. Slots are assigned in this order, never cycled.
-export const SLOTS = ['#2747a8', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
-export const GRAPHITE = '#8a94a6' // neutral comparison line: benchmark, contributions, outer percentiles
+// Categorical slots are CSS variables (--s1…--s8 in styles.css), validated separately for the light and the
+// dark sheet. Slot 1 is the accent. Slots are assigned in this order, never cycled.
+// Colors are applied through style props, not SVG attributes: presentation attributes don't resolve var().
+export const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `var(--s${i})`)
+export const GRAPHITE = 'var(--graphite)' // neutral comparison line: benchmark, contributions, outer percentiles
 // What each recurring measure is drawn in, so the same measure looks the same on every view.
-export const C = { value: SLOTS[0], cost: GRAPHITE, drawdown: '#b3261e', weight: SLOTS[0], risk: SLOTS[1], cash: '#b4bdcb' }
+export const C = { value: SLOTS[0], cost: GRAPHITE, drawdown: 'var(--down)', weight: SLOTS[0], risk: SLOTS[1], cash: 'var(--cash)' }
 
-// White text on dark fills, ink on light ones (relative luminance of a #rrggbb color).
-const onFill = (hex) => {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.25 ? '#1b2a4a' : '#fff'
-}
+// Text on a slot fill: var(--s3) -> var(--on-s3), var(--cash) -> var(--on-cash).
+const onFill = (color) => color.replace('var(--', 'var(--on-')
 
 function useWidth() {
   const ref = useRef(null)
@@ -103,7 +101,7 @@ export function LineChart({ data, series, height = 260, yFormat, tipFormat = yFo
               textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}>{xFmt(data[i][xKey])}</text>
           ))}
           {gap && series.length > 1 && (
-            <path fill={series[0].color} opacity={0.1} d={
+            <path style={{ fill: series[0].color }} opacity={0.1} d={
               data.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[series[0].key]).toFixed(1)}`).join('') +
               data.map((p, i) => `L${x(i).toFixed(1)},${y(p[series[1].key]).toFixed(1)}`).reverse().join('') + 'Z'} />
           )}
@@ -111,15 +109,15 @@ export function LineChart({ data, series, height = 260, yFormat, tipFormat = yFo
             const line = data.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[s.key]).toFixed(1)}`).join('')
             return (
               <g key={s.key}>
-                {s.area && <path d={`${line}L${x(n - 1)},${base}L${x(0)},${base}Z`} fill={s.color} opacity={0.12} />}
-                <path d={line} fill="none" stroke={s.color} strokeWidth={s.width ?? 2} strokeLinejoin="round" strokeLinecap="round"
+                {s.area && <path d={`${line}L${x(n - 1)},${base}L${x(0)},${base}Z`} style={{ fill: s.color }} opacity={0.12} />}
+                <path d={line} fill="none" style={{ stroke: s.color }} strokeWidth={s.width ?? 2} strokeLinejoin="round" strokeLinecap="round"
                   strokeDasharray={s.dash ? '4 4' : undefined} />
               </g>
             )
           })}
           {end && hover == null && (
             <g>
-              <circle cx={x(n - 1)} cy={y(data[n - 1][series[0].key])} r={4} fill={series[0].color} className="ring" />
+              <circle cx={x(n - 1)} cy={y(data[n - 1][series[0].key])} r={4} style={{ fill: series[0].color }} className="ring" />
               <text className="end-value" x={x(n - 1) + 12} y={y(data[n - 1][series[0].key])} dy="0.32em">{end.value}</text>
               {end.sub && <text className="end-sub" x={x(n - 1) + 12} y={y(data[n - 1][series[0].key]) + 20} dy="0.32em">{end.sub}</text>}
             </g>
@@ -128,7 +126,7 @@ export function LineChart({ data, series, height = 260, yFormat, tipFormat = yFo
             <g>
               <line className="crosshair" x1={x(hover)} x2={x(hover)} y1={pad.t} y2={pad.t + h} />
               {series.map((s) => (
-                <circle key={s.key} cx={x(hover)} cy={y(d[s.key])} r={4} fill={s.color} className="ring" />
+                <circle key={s.key} cx={x(hover)} cy={y(d[s.key])} r={4} style={{ fill: s.color }} className="ring" />
               ))}
             </g>
           )}
@@ -175,9 +173,9 @@ export function Scatter({ line, marks, height = 260, xFormat, yFormat, xLabel, y
           <text className="tick" x={pad.l + w / 2} y={height - 4} textAnchor="middle">{xLabel}</text>
           <text className="tick" transform={`translate(12 ${pad.t + h / 2}) rotate(-90)`} textAnchor="middle">{yLabel}</text>
           <path d={line.map((p, i) => `${i ? 'L' : 'M'}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join('')}
-            fill="none" stroke={GRAPHITE} strokeWidth={2} strokeLinejoin="round" />
+            fill="none" style={{ stroke: GRAPHITE }} strokeWidth={2} strokeLinejoin="round" />
           {marks.map((m) => (
-            <circle key={m.label} cx={x(m.x)} cy={y(m.y)} r={5} fill={m.color} className="ring">
+            <circle key={m.label} cx={x(m.x)} cy={y(m.y)} r={5} style={{ fill: m.color }} className="ring">
               <title>{`${m.label}: ${yFormat(m.y)} at ${xFormat(m.x)}`}</title>
             </circle>
           ))}

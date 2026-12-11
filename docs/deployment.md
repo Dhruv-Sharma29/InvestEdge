@@ -107,8 +107,12 @@ in production even with a key.
 docker compose -f compose.prod.yml up -d --build
 ```
 
-The first build compiles the engine, runs its tests and builds the UI. On an
-e2-micro this takes several minutes. Then:
+The first build compiles the engine, runs its tests, builds the UI and
+installs Chromium for the one-click report PDF. On an e2-micro this takes
+several minutes. Chromium is most of the image: about 1.4 GB in all, against
+about 360 MB without it (measured on arm64). To leave it out, delete the
+`apt-get install … chromium` line from the `Dockerfile`; the Download PDF
+button then answers 503 and the browser's Save as PDF still works. Then:
 
 ```bash
 docker compose -f compose.prod.yml ps
@@ -162,8 +166,9 @@ gunzip -c backups/investedge-YYYYMMDD-HHMMSS.sql.gz | docker compose -f compose.
   Docker rotates the app and Caddy logs at 3 × 10 MB.
 - **Rate limits.** Per client address or account, in memory (they reset on restart): sign-in 10
   failures per 15 minutes per address and email, sign-up 10 per hour, the public demo lab 20 a
-  minute, the public Ask InvestEdge 2 a minute and 20 a day; signed in, the lab 30 a minute, CSV import
-  30 a minute and Ask InvestEdge 50 a day per account. A limited request gets 429 with `Retry-After`.
+  minute, the public Ask InvestEdge 2 a minute and 20 a day, the public report PDF 3 a minute; signed in,
+  the lab 30 a minute, CSV import 30 a minute, Ask InvestEdge 50 a day and the report PDF 6 a minute per
+  account. A limited request gets 429 with `Retry-After`.
 - **Alerts.** The app checks every portfolio with alert rules each `ALERT_CHECK_MINUTES` (default
   60) and logs one `alerts checked` line with the portfolio and new-firing counts; a portfolio whose
   check fails logs `alert check failed` and the others still run. Run a single app instance: each
@@ -182,7 +187,7 @@ Database migrations run automatically when the app starts.
 | Container | Memory limit | Notes |
 |---|---|---|
 | `db` | 256 MB | Postgres tuned for a small machine (`shared_buffers=64MB`, 20 connections). Data in the `pgdata` volume. No published port. |
-| `app` | 320 MB | Runs as the non-root `node` user. `NODE_ENV=production` makes the session cookie `Secure`, so sign-in only works over HTTPS. |
+| `app` | 512 MB | Runs as the non-root `node` user. `NODE_ENV=production` makes the session cookie `Secure`, so sign-in only works over HTTPS. Node idles near 110 MB and peaks near 270 MB while Chromium renders a report PDF (measured in the container); renders run one at a time, and a second request meanwhile gets a 503 with `Retry-After`. `PDF_CHROME_PATH=/usr/bin/chromium` is set in the image. |
 | `caddy` | 64 MB | Ports 80 and 443. Adds HSTS, a strict Content-Security-Policy and other security headers. Certificates in the `caddy_data` volume. |
 
 Keep the `pgdata` and `caddy_data` volumes. `docker compose down` keeps them;

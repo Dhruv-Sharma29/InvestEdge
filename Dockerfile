@@ -16,7 +16,11 @@ RUN npm --prefix backend ci --omit=dev
 
 # Runtime stage: same Debian release as the build stage, so the engine's libstdc++ matches.
 FROM node:24-slim
-ENV NODE_ENV=production PORT=5055
+# Chromium renders the one-click report PDF (backend/src/pdf.ts). It adds about 740 MB to the image; without
+# it the PDF route answers 503 and the browser's Save as PDF still works.
+RUN apt-get update && apt-get install -y --no-install-recommends chromium \
+  && rm -rf /var/lib/apt/lists/*
+ENV NODE_ENV=production PORT=5055 PDF_CHROME_PATH=/usr/bin/chromium
 WORKDIR /app
 COPY --from=build /app/engine/build/investedge-engine engine/build/investedge-engine
 COPY --from=build /app/frontend/dist frontend/dist

@@ -7,6 +7,7 @@ import { Lab } from './lab.jsx'
 import { ActivityTable, api, Card, Signed, Tile } from './ui.jsx'
 import { Report } from './report.jsx'
 import { Alerts } from './alerts.jsx'
+import { savedTheme, setTheme } from './theme.js'
 
 const BASE_VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk'], ['lab', 'Lab'], ['ask', 'Ask'], ['report', 'Report']]
 const DEMO_VIEWS = [...BASE_VIEWS, ['news', 'News']]
@@ -15,14 +16,17 @@ const PAGES = { login: 'Sign in', register: 'Create account', portfolios: 'Portf
 const RANGES = [['1M', 30], ['3M', 91], ['6M', 182], ['1Y', 365], ['All', Infinity]]
 const REFRESH_MS = 15_000
 
-// #/overview (demo), #/p/12/holdings (a portfolio), #/login, #/register, #/portfolios
+// #/overview (demo), #/p/12/holdings (a portfolio), #/login, #/register, #/portfolios.
+// A query after the path carries view options: #/p/12/report?from=2026-01-01.
 function parseHash() {
-  const [a, b, c] = location.hash.replace(/^#\/?/, '').split('/')
+  const [path, query] = location.hash.replace(/^#\/?/, '').split('?')
+  const [a, b, c] = path.split('/')
+  const from = new URLSearchParams(query).get('from')
   if (PAGES[a]) return { page: a }
   if (a === 'p' && /^\d+$/.test(b ?? '')) {
-    return { page: 'dash', pid: Number(b), view: PORTFOLIO_VIEWS.some(([k]) => k === c) ? c : 'overview' }
+    return { page: 'dash', pid: Number(b), view: PORTFOLIO_VIEWS.some(([k]) => k === c) ? c : 'overview', from }
   }
-  return { page: 'dash', pid: null, view: DEMO_VIEWS.some(([k]) => k === a) ? a : 'overview' }
+  return { page: 'dash', pid: null, view: DEMO_VIEWS.some(([k]) => k === a) ? a : 'overview', from }
 }
 
 function useRoute() {
@@ -82,9 +86,23 @@ function Delta({ value, pct, suffix }) {
 function Logo() {
   return (
     <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
-      <path d="M4 21l6-6 5 4 9-11" fill="none" stroke="#2747a8" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="24" cy="8" r="2.4" fill="#1b2a4a" />
+      <path d="M4 21l6-6 5 4 9-11" fill="none" style={{ stroke: 'var(--accent)' }} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="24" cy="8" r="2.4" style={{ fill: 'var(--ink)' }} />
     </svg>
+  )
+}
+
+const THEMES = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]
+
+function ThemeSwitch() {
+  const [theme, set] = useState(savedTheme)
+  return (
+    <div className="filters theme" role="group" aria-label="Theme">
+      {THEMES.map(([k, label]) => (
+        <button key={k} type="button" className={`chip${theme === k ? ' on' : ''}`} aria-pressed={theme === k}
+          onClick={() => { setTheme(k); set(k) }}>{label}</button>
+      ))}
+    </div>
   )
 }
 
@@ -412,7 +430,7 @@ function Dashboard({ route, p, poll, onChanged, currency, name }) {
       {view === 'holdings' && <Holdings p={p} />}
       {view === 'activity' && <Activity p={p} />}
       {view === 'risk' && <Risk p={p} />}
-      {view === 'report' && <Report p={p} name={name} pid={pid} />}
+      {view === 'report' && <Report p={p} name={name} pid={pid} from={route.from} />}
       {view === 'alerts' && <Alerts key={pid} pid={pid} p={p} />}
       {view === 'lab' && <Lab key={pid ?? 'demo'} url={pid ? `/api/v1/portfolios/${pid}/lab` : '/api/v1/demo/lab'} p={p} />}
     </>
@@ -504,6 +522,7 @@ export default function App() {
             </>
           )}
         </div>
+        <ThemeSwitch />
         <div className="side-foot muted small">C++ engine · Node API · React</div>
       </aside>
 

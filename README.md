@@ -11,9 +11,13 @@ portfolios: add transactions one by one or import a CSV (previewed,
 validated and de-duplicated before anything is saved), and export it back.
 Alerts watch a portfolio for a price level, a drawdown, rising volatility, one
 holding growing too large or falling behind the S&P 500, and log when each
-starts to hold. The Report view prints any portfolio to an A4 PDF: summary, benchmark, risk,
-holdings, activity and the engine version plus a SHA-256 of the exact engine
-input, so a saved snapshot can show which data produced it.
+starts to hold. The Report view turns any portfolio into an A4 PDF, for the
+full history, the year to date, the last 12, 6 or 3 months or a custom start:
+summary, benchmark, risk, holdings, activity and the engine version plus a
+SHA-256 of the exact engine input, so a saved snapshot can show which data
+produced it. Download PDF renders it on the server in headless Chrome; Save
+as PDF uses the browser's print dialog. A switch in the sidebar picks a light
+or dark theme, or follows the system setting.
 
 It runs with **no API keys**. Without keys it uses a
 deterministic simulated market, clearly labeled in the UI. Add a Twelve Data

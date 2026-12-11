@@ -39,7 +39,7 @@ const DUMMY_HASH = hashPassword(randomBytes(16).toString('hex'))
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest()
 
-function readCookie(req: Request, name: string): string | undefined {
+export function readCookie(req: Request, name: string): string | undefined {
   for (const part of (req.headers.cookie ?? '').split(';')) {
     const i = part.indexOf('=')
     if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim())

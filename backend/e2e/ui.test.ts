@@ -51,6 +51,40 @@ test('the report names its engine input and prints to A4 pages without the app a
   await page.emulateMedia({ media: 'screen' })
 })
 
+test('a report period goes in the URL and the heading, and the server renders it as a PDF', async () => {
+  await page.getByLabel('Period', { exact: true }).selectOption({ label: 'Last 3 months' })
+  await page.waitForURL(/#\/report\?from=\d{4}-\d{2}-\d{2}$/)
+  await page.getByText(/^Period: .+ to .+$/).waitFor()
+  await page.getByRole('heading', { name: 'Activity over the period' }).waitFor()
+  const from = new URL(page.url().replace('#/report', '')).searchParams.get('from')
+  assert.equal(await page.getByRole('link', { name: 'Download PDF' }).getAttribute('href'), `/api/v1/demo/report.pdf?from=${from}`)
+
+  const res = await fetch(`${base()}/api/v1/demo/report.pdf?from=${from}`)
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('content-type'), 'application/pdf')
+  const pdf = Buffer.from(await res.arrayBuffer()).toString('latin1')
+  assert.ok(pdf.startsWith('%PDF-'))
+  assert.ok((pdf.match(/\/Type\s*\/Page[^s]/g) ?? []).length >= 2)
+
+  await page.getByLabel('Period', { exact: true }).selectOption({ label: 'Full history' })
+  await page.waitForURL(/#\/report$/)
+})
+
+test('the dark theme changes the tokens on screen, and print stays light', async () => {
+  const page_ = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--page').trim())
+  const theme = page.getByRole('group', { name: 'Theme' })
+  const light = await page_()
+  await theme.getByRole('button', { name: 'Dark' }).click()
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark')
+  assert.equal(await theme.getByRole('button', { name: 'Dark' }).getAttribute('aria-pressed'), 'true')
+  assert.notEqual(await page_(), light)
+  await page.emulateMedia({ media: 'print' })
+  assert.equal(await page_(), light)
+  await page.emulateMedia({ media: 'screen' })
+  await theme.getByRole('button', { name: 'Light' }).click()
+  assert.equal(await page_(), light)
+})
+
 test('sign up, create a portfolio, add and import transactions, see analytics', async () => {
   await page.getByRole('link', { name: 'Create account' }).click()
   await page.getByLabel('Email').fill(EMAIL)
@@ -80,6 +114,12 @@ test('sign up, create a portfolio, add and import transactions, see analytics', 
   await nav('Holdings')
   await page.getByRole('cell', { name: 'MSFT' }).first().waitFor()
   await page.getByRole('cell', { name: 'JPM' }).first().waitFor()
+
+  // The server renders the PDF as this user: the session cookie goes along to headless Chrome.
+  const res = await page.request.get(`${base()}/api/v1/portfolios/${await portfolioId()}/report.pdf`)
+  assert.equal(res.status(), 200)
+  assert.match(res.headers()['content-disposition'], /^attachment; filename="InvestEdge portfolio \d+ report\.pdf"$/)
+  assert.ok((await res.body()).toString('latin1').startsWith('%PDF-'))
 })
 
 test('add an alert that already holds, see it fire once, then delete it', async () => {

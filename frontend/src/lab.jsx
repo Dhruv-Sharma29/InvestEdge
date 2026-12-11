@@ -185,7 +185,7 @@ function LabResults({ lab: L }) {
                 <tr key={a.symbol}>
                   <th scope="row">{a.symbol}</th>
                   {L.correlation[i].map((c, j) => (
-                    <td key={j} className="r num" style={{ background: `rgba(39, 71, 168, ${Math.max(c, 0) * 0.3})` }}>{c.toFixed(2)}</td>
+                    <td key={j} className="r num" style={{ background: `color-mix(in srgb, var(--accent) ${(Math.max(c, 0) * 30).toFixed(0)}%, transparent)` }}>{c.toFixed(2)}</td>
                   ))}
                 </tr>
               ))}

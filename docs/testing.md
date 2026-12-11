@@ -11,9 +11,9 @@ what each one would catch, and how to run them. Counts are as of 2026-12-11.
 | Engine unit tests | `make -C engine test` | 18 tests with expected values worked out by hand: FIFO matching, oversell, fees in basis and proceeds, a big deposit isn't a gain, withdrawals, day change ignores today's buys, drawdown and rolling volatility, VaR, ES and Sortino, beta and alpha, tracking error, MWR, the lab's math, the contract version, bad input rejected |
 | Independent reference | `make -C engine check` | A separate Python implementation (`engine/tests/reference_check.py`) recomputes 21 portfolio metrics and 423 lab values on a frozen fixture to a relative tolerance of 1e-9: 444 checks |
 | Output shape | part of `make -C engine check` | `shape_check.py` compares the output's 155 key paths with `tests/fixtures/output_shape.txt`, so the contract can't change silently |
-| API integration | `npm --prefix backend test` | 100 tests in 11 files against a real Postgres (`investedge_test`), run one file at a time |
+| API integration | `npm --prefix backend test` | 102 tests in 12 files against a real Postgres (`investedge_test`), run one file at a time |
 | Type check | `npm --prefix backend run typecheck` | `tsc` over the backend (Node runs the TypeScript directly, so this is the only compile step) |
-| Browser | `npm run test:e2e` | 7 tests: the built UI driven in installed Google Chrome by `playwright-core` |
+| Browser | `npm run test:e2e` | 9 tests: the built UI driven in installed Google Chrome by `playwright-core` |
 | Ask InvestEdge evaluation | `npm --prefix backend run eval:ask` | 8 fixed questions to the real model; needs `GEMINI_API_KEY`, so it is not in CI |
 
 `npm test` at the root runs the engine tests, the reference check, the type
@@ -49,6 +49,7 @@ reference's own SplitMix64, and every stress result is recomputed.
 | `market.test.ts` | 9 | Cache fill and top-up, older history, the per-minute budget, stale fallback, unknown tickers refused, pence-quoted stocks |
 | `ask.test.ts` | 8 | The number check (rounding allowed, calculated numbers flagged), one request with this portfolio only, quota and error mapping, validation |
 | `lab.test.ts` | 5 | Frontier, bands and stress results; same seed, same simulation; settings validated and shock targets unable to inject engine input |
+| `report-pdf.test.ts` | 2 | The period start must be a real calendar date (a month 13 is a 400, not a 500); the PDF routes check the date, the session, ownership and an empty portfolio |
 | `demo-data.test.ts` | 2 | The demo datasets import and analyze; the error sample shows each kind of error |
 | `news.test.ts` | 2 | Attribution, ranking and deduplication of headlines |
 | `contract.test.ts` | 1 | An engine on another contract major is a 502, not a silent misread |
@@ -61,11 +62,15 @@ cache and budget logic without a network or a key.
 1. The demo works signed out, and each view replaces the last.
 2. The report names its engine input and prints to A4 pages without the app
    around it.
-3. Sign up, create a portfolio, add and import transactions, see analytics.
-4. Add an alert that already holds, see it fire once, then delete it.
-5. A session that ends elsewhere sends the next navigation to sign in.
-6. Download all data, then delete the account from the UI.
-7. No uncaught errors in the page during the whole run.
+3. A report period goes in the URL and the heading, and the server renders
+   it as a PDF.
+4. The dark theme changes the colors on screen, and print stays light.
+5. Sign up, create a portfolio, add and import transactions, see analytics
+   (including the portfolio PDF, rendered as the signed-in user).
+6. Add an alert that already holds, see it fire once, then delete it.
+7. A session that ends elsewhere sends the next navigation to sign in.
+8. Download all data, then delete the account from the UI.
+9. No uncaught errors in the page during the whole run.
 
 ## Checking the checks
 

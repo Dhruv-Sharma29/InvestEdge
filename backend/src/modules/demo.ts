@@ -6,6 +6,7 @@ import type { Lab } from '../analytics.ts'
 import { askQuestion, ASK_LAB, readQuestion } from '../ask.ts'
 import { HttpError, rateLimit } from '../http.ts'
 import { getCloses, getNews } from '../market.ts'
+import { sendReportPdf } from '../pdf.ts'
 
 const rows = (csv: string) => csv.split('\n').slice(1).filter(Boolean)
 
@@ -43,6 +44,9 @@ demoRouter.post('/ask', rateLimit(2, 60_000), rateLimit(20, 86_400_000), async (
   const question = readQuestion(req.body)
   res.json(await askQuestion((await analyzeDemo(ASK_LAB)).response, question))
 })
+
+// Headless Chrome for a few seconds per call, and public, so limited hard per client address.
+demoRouter.get('/report.pdf', rateLimit(3, 60_000), (req, res) => sendReportPdf(req, res, 'report', 'InvestEdge demo report'))
 
 demoRouter.get('/news', async (_req, res) => {
   const held = rows(await readData('securities.csv')).map((r) => r.split(','))

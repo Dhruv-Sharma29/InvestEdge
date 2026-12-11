@@ -1,4 +1,4 @@
-/* Lab notebook: ruled paper, ink-blue figures, serif headings. Light only, by choice. */
+/* Lab notebook: ruled paper, ink-blue figures, serif headings. Light by default; dark is its own set of steps below. */
 :root {
   color-scheme: light;
   --page: #f7f8fa;
@@ -19,6 +19,15 @@
   --warn: #8a5a00;
   --warn-line: #e2c98f;
   --warn-bg: #fbf5e6;
+  --down-line: #d99a95;
+  --on-accent: #fff;
+  --sell: #a4471a;
+  --dividend: #5b3fc4;
+  /* Chart slots: validated categorical order on the white sheet (dataviz validator, light, adjacent pairs).
+     --on-sN is the text drawn on a fill of that slot. */
+  --s1: #2747a8; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --on-s1: #fff; --on-s2: var(--ink); --on-s3: var(--ink); --on-s4: var(--ink); --on-s5: var(--ink); --on-s6: #fff; --on-s7: #fff; --on-s8: #fff;
+  --cash: #b4bdcb; --on-cash: var(--ink);
   --radius: 2px;
   --serif: 'Source Serif 4 Variable', Georgia, serif;
   --sans: 'Archivo Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -32,6 +41,39 @@
   background-image: linear-gradient(var(--paper-grid) 1px, transparent 1px), linear-gradient(90deg, var(--paper-grid) 1px, transparent 1px);
   background-size: 24px 24px;
   font-variant-numeric: tabular-nums;
+}
+
+/* Dark: the same hues stepped for a navy sheet, validated against #151c2b (dark mode, adjacent pairs and the
+   first three all-pairs). Text inks clear 4.5:1 on page and sheet. Screen only, so print and the PDF stay light. */
+@media screen {
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --page: #0f1522;
+    --sheet: #151c2b;
+    --paper-grid: #161e2f;
+    --rule: #2c3850;
+    --rule-soft: #212b3e;
+    --ink: #e6ebf5;
+    --ink-2: #9aa6bd;
+    --graphite: #7a87a3;
+    --accent: #7896f2;
+    --accent-hover: #93acf6;
+    --on-accent: #0f1522;
+    --nav-on: #1f2a44;
+    --hover: #1a2335;
+    --up: #4cc38a;
+    --down: #f2857c;
+    --down-bg: #2e1a1d;
+    --down-line: #6e3a37;
+    --warn: #e0b45c;
+    --warn-line: #5e4a22;
+    --warn-bg: #262012;
+    --sell: #f0965f;
+    --dividend: #a995f5;
+    --s1: #7896f2; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    --on-s1: #0f1522; --on-s2: #0f1522; --on-s3: #0f1522; --on-s4: #0f1522; --on-s5: #0f1522; --on-s6: #0f1522; --on-s7: #0f1522; --on-s8: #0f1522;
+    --cash: #46536e; --on-cash: #fff;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -63,7 +105,7 @@ button { font: inherit; color: inherit; }
 .side nav a { text-decoration: none; color: var(--ink-2); padding: 8px 10px; border-radius: var(--radius); }
 .side nav a:hover { background: var(--hover); color: var(--ink); }
 .side nav a.on { background: var(--nav-on); color: var(--ink); font-weight: 600; }
-.side-foot { margin-top: auto; }
+.theme { margin-top: auto; }
 
 .main { padding: 28px 40px 32px; max-width: 1220px; width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
 .top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
@@ -74,7 +116,7 @@ button { font: inherit; color: inherit; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--up); }
 .pulse { animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.4; } }
-.banner { padding: 10px 14px; border-radius: var(--radius); border: 1px solid #e6b4b0; color: var(--down); background: var(--down-bg); }
+.banner { padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--down-line); color: var(--down); background: var(--down-bg); }
 .view { display: flex; flex-direction: column; gap: 20px; }
 .foot { margin-top: 8px; }
 
@@ -149,7 +191,7 @@ button { font: inherit; color: inherit; }
 
 .segbar { position: relative; display: flex; gap: 2px; height: 28px; margin: 4px 0 14px; }
 .seg { height: 100%; border-radius: var(--radius); display: flex; align-items: center; padding-left: 8px; font-size: 12px; font-weight: 600; cursor: default; }
-.seg:hover, .seg:focus-visible { box-shadow: inset 0 0 0 2px rgba(27, 42, 74, 0.35); }
+.seg:hover, .seg:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ink) 35%, transparent); }
 .legend-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .legend-list li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
 
@@ -183,10 +225,10 @@ th:last-child, td:last-child { padding-right: 0; }
 .weight-bar > span { display: block; height: 100%; background: var(--accent); }
 .pill { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; }
 .pill.buy { color: var(--accent); }
-.pill.sell { color: #a4471a; }
+.pill.sell { color: var(--sell); }
 .pill.deposit { color: var(--up); }
 .pill.withdrawal { color: var(--warn); }
-.pill.dividend { color: #5b3fc4; }
+.pill.dividend { color: var(--dividend); }
 .pill.fee { color: var(--ink-2); }
 .pill.firing { color: var(--down); }
 .pill.ok { color: var(--up); }
@@ -237,9 +279,9 @@ input[aria-invalid='true'] { border-color: var(--down); }
 }
 .btn:hover:not(:disabled) { background: var(--hover); border-color: var(--ink-2); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
-.btn.danger { color: var(--down); border-color: #d99a95; }
+.btn.danger { color: var(--down); border-color: var(--down-line); }
 .btn.danger:hover:not(:disabled) { background: var(--down-bg); border-color: var(--down); }
 .small-btn { padding: 4px 10px; font-size: 12px; }
 .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -265,6 +307,7 @@ td.wrap { white-space: normal; }
   .side { position: static; height: auto; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 16px; border-right: none; border-bottom: 1px solid var(--rule); }
   .side nav { flex-direction: row; overflow-x: auto; max-width: 100%; }
   .side-foot { display: none; }
+  .theme { margin-top: 0; }
   .account { grid-auto-flow: column; align-items: center; }
   .main { padding: 16px; }
   .hero { font-size: 38px; }
@@ -276,7 +319,10 @@ td.wrap { white-space: normal; }
 }
 
 /* ---------- report: a sheet the width of A4's text block, so screen and print lay out alike ---------- */
-.report-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.report-tools { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.period { display: flex; gap: 12px; align-items: end; }
+.period .field { min-width: 150px; }
+.report-period { font-family: var(--serif); font-size: 16px; margin-bottom: 4px; }
 .report { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius); padding: 40px; max-width: 760px; width: 100%; }
 .report > * + * { margin-top: 28px; }
 .report-head h2 { font-size: 28px; font-weight: 600; margin: 4px 0 6px; }

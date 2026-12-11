@@ -34,7 +34,7 @@ services:
       NEWSAPI_KEY: ${NEWSAPI_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       NODE_OPTIONS: --max-old-space-size=192
-    mem_limit: 320m
+    mem_limit: 512m # Node ~110 MB, plus ~160 MB while Chromium renders a report PDF
     logging: &logs # rotate, so request logs can't fill the 30 GB disk
       driver: json-file
       options: { max-size: 10m, max-file: "3" }

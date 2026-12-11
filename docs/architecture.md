@@ -22,7 +22,8 @@ browser ──▶ Node + Express 5 (TypeScript) ──spawn──▶ C++17 engin
 | API | `backend/src/` | Express app (`app.ts`), error and validation helpers (`http.ts`), engine runner (`engine.ts`), input builder (`analytics.ts`), market data and news (`market.ts`), Ask InvestEdge (`ask.ts`), migrations (`db.ts`). |
 | Routes | `backend/src/modules/` | `auth`, `portfolios`, `transactions`, `snapshots`, `alerts`, `market`, `demo`. Each router validates its own input. |
 | Database | `backend/db/migrations/` | Five forward-only SQL files: users and sessions, transactions, market cache, snapshots, alerts. See [database-schema.md](database-schema.md). |
-| UI | `frontend/src/` | React 18 and Vite. `App.jsx` holds the shell and portfolio views, `charts.jsx` hand-written SVG charts (no chart library), `lab.jsx`, `ask.jsx`, `alerts.jsx`, `report.jsx`, `account.jsx`. |
+| PDF | `backend/src/pdf.ts` | Renders the Report view to PDF in headless Chrome (`playwright-core`), as the requesting user. |
+| UI | `frontend/src/` | React 18 and Vite. `App.jsx` holds the shell and portfolio views, `charts.jsx` hand-written SVG charts (no chart library), `lab.jsx`, `ask.jsx`, `alerts.jsx`, `report.jsx`, `account.jsx`, and `theme.js` for the light and dark themes. |
 | Deployment | `Dockerfile`, `compose.prod.yml`, `deploy/` | One image with the engine, API and UI; Compose adds Postgres and Caddy. See [deployment.md](deployment.md). |
 
 ## How an analysis runs
@@ -142,11 +143,29 @@ runs on more than one instance (rate limits to Postgres or Redis; one alert
 runner elected with `pg_try_advisory_lock`). Alert firings stay correct with several instances because
 each check locks its rule row; only the engine work repeats.
 
-### 7. The PDF comes from the browser's print dialog
+### 7. The PDF is the Report view, printed
 
-The report view has A4 print styles, so "Save as PDF" in any browser produces
-the report, with no PDF library or headless browser on the server. An e2e test
-prints it and counts the pages.
+There is no second layout for the PDF. The Report view has A4 print styles,
+so the browser's Save as PDF produces it. Download PDF does the same on the
+server: `pdf.ts` starts headless Chrome, copies the requester's session
+cookie into it, opens `/#/report` on the server's own port and prints the
+page. The two can't drift apart, and the PDF shows exactly the numbers the
+screen shows.
+
+The cost is size and memory. Chromium takes the Docker image from about
+360 MB to about 1.4 GB, and a render takes the container from about 110 MB to
+about 270 MB, so renders run one at a time (a second request gets a 503 with
+`Retry-After`) and each is stopped after 20 seconds. Each request starts its
+own Chrome, about a second of overhead; the code marks keeping one shared
+browser as the change to make if PDF volume grows. Without Chrome the route
+answers 503 and Save as PDF still works.
+
+### 8. The dark theme is a separate palette, not an inversion
+
+Every color is a CSS token with a light and a dark value. The dark chart
+palette was chosen and validated on its own against the dark surface, since
+colors that separate well on white don't necessarily separate on navy. Print
+always uses the light tokens, so a PDF made from a dark screen is still light.
 
 ## Changes made along the way
 
@@ -156,4 +175,5 @@ prints it and counts the pages.
 | The engine input stayed CSV sections instead of moving to JSON in Phase 4 | Decision 2 |
 | Ask InvestEdge sends one request with a fact sheet instead of running a tool loop | Decision 4 |
 | A body over 1 MB returned 500; it now returns 413 | Found by the security suite (`security.test.ts`) |
+| The report PDF moved from print-only to a server route as well | One click instead of a print dialog; decision 7 |
 | Tailwind, TanStack Query, CMake and GoogleTest were not adopted | An open decision in [plan.md](plan.md#open-decisions): migrate each only where it pays off |
