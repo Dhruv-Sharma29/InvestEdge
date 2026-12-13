@@ -239,7 +239,7 @@ export function PortfoliosPage({ portfolios, reload }) {
 }
 
 // Download everything, or delete the account (password again, so an unattended browser can't).
-export function AccountCard({ onDeleted }) {
+export function AccountCard({ onDeleted, guest }) {
   const [password, setPassword] = useState('')
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -263,6 +263,9 @@ export function AccountCard({ onDeleted }) {
     <Card title="Your data">
       <p><a className="btn" href="/api/v1/auth/me/export" download>Download all my data (JSON)</a></p>
       <p className="muted small">Every portfolio with its transactions and saved snapshots, in one file.</p>
+      {guest ? (
+        <p className="muted small">This is a guest session: signing out deletes it. Create an account to keep a portfolio.</p>
+      ) : (
       <form className="form danger-zone" onSubmit={remove} noValidate>
         <Field id={`${id}-pw`} label="Delete account: enter your password" error={err?.details?.password}>
           <input id={`${id}-pw`} type="password" autoComplete="current-password" value={password}
@@ -271,6 +274,7 @@ export function AccountCard({ onDeleted }) {
         {err && !err.details?.password && <p className="field-error" role="alert">{err.message}</p>}
         <p><button className="btn danger" disabled={busy || !password}>{busy ? 'Deleting…' : 'Delete account'}</button></p>
       </form>
+      )}
     </Card>
   )
 }

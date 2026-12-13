@@ -131,6 +131,11 @@ row, which became valid. `demo-data.test.ts` failed on it; the row is now
 
 ## Deferred, not dropped
 
-- Backups copied off the VM.
-- Password reset, email verification, a second factor.
+- A second factor at sign-in.
+
+## Dropped (2026-12-13)
+
+A portfolio project, so these are out of scope ([08](08-roadmap.md#out-of-scope-decided-2026-12-13)):
+
+- Indian listings.
 - More than one app instance.

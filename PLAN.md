@@ -130,4 +130,4 @@ microservices.
   tests green throughout.
 - **Market data terms:** check Twelve Data's terms before showing live data on a
   public deployment; the demo mode avoids the question.
-- **Indian listings:** the free Twelve Data plan prices US listings only. NSE/BSE holdings need its paid plan or another provider behind the same interface.
+- **Indian listings:** the free Twelve Data plan prices US listings only. NSE/BSE holdings need its paid plan or another provider behind the same interface. Decided 2026-12-13: out of scope, as a portfolio project.

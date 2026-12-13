@@ -45,6 +45,9 @@ hardening is in [07](07-deployment.md).
 | Finding which emails have accounts through reset | The same 202 answer for any well-formed email, and the email is sent in the background, so the response time doesn't depend on whether it went out | `email.test.ts`: same message, no email for an unknown address |
 | Flooding someone's inbox with reset emails | 3 requests an hour per email and 5 per 15 minutes per address; resending a confirmation 3 an hour per account | `email.test.ts`: the fourth request is 429 |
 | A mail scanner confirming an email by opening the link | The confirmation page asks for a click; opening the link sends nothing | e2e: the confirm flow |
+| Guests reading or changing each other's data | Each guest is a separate account with its own copy of the sample portfolio, so the ownership checks above apply; there is no shared demo login | `guest.test.ts`: another guest gets 404 |
+| Guest accounts piling up or multiplying quota | 10 guests an hour per address; a guest lasts 24 hours, is deleted at sign-out, and expired ones are swept when the next is made; per-account limits count all guests from one address together | `guest.test.ts`: limit, expiry, sweep, sign-out |
+| Signing in as a guest later | The guest's password field holds no scrypt hash, so no password matches; guests can't ask for a reset or confirm an email | `guest.test.ts` |
 | Keys leaking into git | Keys live only in `backend/.env`, which is git-ignored; history was checked clean in Phase 0 | `.gitignore` |
 
 ## CSRF

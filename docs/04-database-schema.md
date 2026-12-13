@@ -15,6 +15,7 @@ file, and never edit one that has already run.
 | email | CITEXT, unique | case-insensitive, so `Ada@x.com` and `ada@x.com` are the same account |
 | password_hash | TEXT | `scrypt$N$r$p$salt$hash` (N=16384, r=8, p=1, 64-byte key); the parameters are stored so they can be raised later |
 | email_verified_at | TIMESTAMPTZ | null until the email is confirmed, by its link or by a password reset (`008_email_tokens.sql`) |
+| guest_expires_at | TIMESTAMPTZ | set only for a guest account, 24 hours after it was made; null for a real one. Partial index on the non-null rows for the sweep (`009_guests.sql`) |
 | created_at | TIMESTAMPTZ | |
 
 ## sessions

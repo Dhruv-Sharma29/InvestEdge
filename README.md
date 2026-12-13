@@ -7,13 +7,18 @@ and **PostgreSQL** serves the results to a **React** dashboard. Every metric
 matches **an independent Python implementation**, 444 values to a relative
 tolerance of 1e-9.
 
-> **Status:** complete (phases 0–8, alerts, reports, dark mode, stock splits).
-> Reference check 444/444, API tests 104/104, browser tests 9/9 (2026-12-13); Ask
+> **Status:** complete (phases 0–8, alerts, reports, dark mode, stock splits,
+> email confirmation and password reset, guest sessions, backups off the VM). Reference check
+> 444/444, API tests 117/117, browser tests 11/11 (2026-12-13); Ask
 > InvestEdge evaluation 8/8 (2026-12-08); CI green (2026-12-13). Runs with
-> **no API keys** on a simulated market, labeled as such. Not done: backups
-> off the VM, password reset.
+> **no API keys** on a simulated market, labeled as such. Not yet run for
+> real: a recorded VM deployment and the backup bucket. Out of scope for a
+> portfolio project: Indian listings, more than one instance.
 
-Try the public demo without an account, or sign up to keep your own
+The first screen offers three ways in: sign in, create an account, or
+continue as a guest. A guest gets a private copy of the sample portfolio to
+edit freely, with no sign-up; it is deleted at sign-out or after 24 hours.
+The read-only demo is a link away too. An account keeps your own
 portfolios: add transactions one by one or import a CSV (previewed,
 validated and de-duplicated before anything is saved), and export it back.
 Portfolios can be valued in rupees, euros or other currencies, converted at
@@ -71,8 +76,8 @@ every formula is defined in [docs/02-engine-contract.md](docs/02-engine-contract
 
 | Check | Result | Command |
 | --- | --- | --- |
-| API against a real Postgres: ownership on every route, oversell under edits, CSV import, snapshots, alerts, rate limits | 104/104 | `npm --prefix backend test` |
-| The built UI in Google Chrome: demo, sign-up, import, report and PDF, dark theme, alerts, export, account deletion | 9/9 | `npm run test:e2e` |
+| API against a real Postgres: ownership on every route, oversell under edits, CSV import, snapshots, alerts, rate limits, password reset, guest sessions | 117/117 | `npm --prefix backend test` |
+| The built UI in Google Chrome: demo, sign-up, import, report and PDF, dark theme, alerts, email confirmation and password reset, guest sessions, export, account deletion | 11/11 | `npm run test:e2e` |
 | Ask InvestEdge cites only engine numbers, recommends no trade, predicts nothing | 8/8 on `gemini-3.5-flash-lite` | `npm --prefix backend run eval:ask` |
 
 **Scope of the claim.** The numbers follow the written definitions exactly.

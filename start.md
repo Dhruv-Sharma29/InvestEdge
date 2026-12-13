@@ -55,8 +55,10 @@ npm start         # build the UI, serve everything on http://localhost:5055
 The public demo works even without the database; accounts and portfolios
 need it. Migrations run on startup.
 
-Open http://localhost:5055. The demo book loads with a badge saying the
-prices are simulated. Then:
+Open http://localhost:5055. The first screen offers sign in, create
+account, or **Continue as guest**, which gives you a private, editable copy
+of the sample portfolio for 24 hours. The read-only demo (linked there)
+shows a badge saying the prices are simulated. Then:
 
 1. **Create account**, make a portfolio, and import
    `docs/demo-data/balanced-us.csv`. The preview shows every row before
@@ -84,7 +86,7 @@ npm test          # engine tests, reference check, type check, API tests (needs 
 npm run test:e2e  # builds the UI, then drives it in your installed Google Chrome
 ```
 
-Expect 104 API tests and 9 browser tests to pass (2026-12-13). The API tests
+Expect 117 API tests and 11 browser tests to pass (2026-12-13). The API tests
 use their own database, `investedge_test`, created by the compose file, so
 they don't touch your accounts. What each test file covers is in
 [docs/06-evaluation.md](docs/06-evaluation.md).

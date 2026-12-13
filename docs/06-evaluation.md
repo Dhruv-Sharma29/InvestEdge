@@ -12,8 +12,8 @@ command's output, the output wins.
 | Is every lab portfolio actually optimal? | The same check, from the KKT conditions | Every frontier point passes | 2026-12-13 |
 | Can the engine's output change shape by accident? | `shape_check.py` against `tests/fixtures/output_shape.txt` | 155 key paths match contract 1.2 | 2026-12-13 |
 | Are small cases right by hand? | `make -C engine test` | 19/19 | 2026-12-13 |
-| Does the API keep data, ownership and money rules? | `npm --prefix backend test` against real Postgres | 104/104 in 12 files | 2026-12-13 |
-| Does the product work in a real browser? | `npm run test:e2e` in Google Chrome | 9/9 | 2026-12-13 |
+| Does the API keep data, ownership and money rules? | `npm --prefix backend test` against real Postgres | 117/117 in 14 files | 2026-12-13 |
+| Does the product work in a real browser? | `npm run test:e2e` in Google Chrome | 10/10 | 2026-12-13 |
 | Does the backup script copy each dump off the VM, and say when it can't? | `deploy/backup.test.sh` with stub `docker` and `gcloud` | 4 cases pass, and fails with the upload failure exit removed; a real bucket not yet tried **[verify]** | 2026-12-13 |
 | Does Ask InvestEdge stay inside the engine's numbers? | `npm --prefix backend run eval:ask` against the real model | 8/8 on `gemini-3.5-flash-lite` | 2026-12-08 |
 | Does all of it pass on a clean machine? | GitHub Actions on every push | Both jobs green on `ab7d1ef` (build 56 s, image 1 min 11 s) | 2026-12-13 |
@@ -22,12 +22,12 @@ command's output, the output wins.
 
 | Layer | Command | What it proves |
 |---|---|---|
-| Engine unit tests | `make -C engine test` | 18 tests with expected values worked out by hand: FIFO matching, oversell, fees in basis and proceeds, a big deposit isn't a gain, withdrawals, day change ignores today's buys, drawdown and rolling volatility, VaR, ES and Sortino, beta and alpha, tracking error, MWR, the lab's math, the contract version, bad input rejected |
+| Engine unit tests | `make -C engine test` | 19 tests with expected values worked out by hand: FIFO matching, oversell, splits, fees in basis and proceeds, a big deposit isn't a gain, withdrawals, day change ignores today's buys, drawdown and rolling volatility, VaR, ES and Sortino, beta and alpha, tracking error, MWR, the lab's math, the contract version, bad input rejected |
 | Independent reference | `make -C engine check` | A separate Python implementation (`engine/tests/reference_check.py`) recomputes 21 portfolio metrics and 423 lab values on a frozen fixture to a relative tolerance of 1e-9: 444 checks |
 | Output shape | part of `make -C engine check` | `shape_check.py` compares the output's 155 key paths with `tests/fixtures/output_shape.txt`, so the contract can't change silently |
-| API integration | `npm --prefix backend test` | 104 tests in 12 files against a real Postgres (`investedge_test`), run one file at a time |
+| API integration | `npm --prefix backend test` | 117 tests in 14 files against a real Postgres (`investedge_test`), run one file at a time |
 | Type check | `npm --prefix backend run typecheck` | `tsc` over the backend (Node runs the TypeScript directly, so this is the only compile step) |
-| Browser | `npm run test:e2e` | 9 tests: the built UI driven in installed Google Chrome by `playwright-core` |
+| Browser | `npm run test:e2e` | 11 tests: the built UI driven in installed Google Chrome by `playwright-core` |
 | Backup script | `deploy/backup.test.sh` | `backup.sh` against stub `docker` and `gcloud`: a local dump, the upload to the bucket, a failed upload (exit 1, local copy kept), a malformed bucket refused |
 | Ask InvestEdge evaluation | `npm --prefix backend run eval:ask` | 8 fixed questions to the real model; needs `GEMINI_API_KEY`, so it is not in CI |
 
@@ -84,8 +84,13 @@ cache and budget logic without a network or a key.
    (including the portfolio PDF, rendered as the signed-in user).
 6. Add an alert that already holds, see it fire once, then delete it.
 7. A session that ends elsewhere sends the next navigation to sign in.
-8. Download all data, then delete the account from the UI.
-9. No uncaught errors in the page during the whole run.
+8. Download all data, then delete the account from the UI; it lands on the
+   welcome screen.
+9. Confirm the email from its link, then reset a forgotten password from
+   another.
+10. The first screen offers a guest session that works like an account (a
+    deposit is saved) and is deleted at sign-out.
+11. No uncaught errors in the page during the whole run.
 
 ## Checking the checks
 

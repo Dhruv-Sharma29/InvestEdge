@@ -21,6 +21,9 @@ each phase closed, with its evidence, and what is left. Status as of
 | Module 8 Reporting | Printable report, period choice, one-click PDF, reproducible | **Done** | e2e report and PDF tests; `report-pdf.test.ts`; `inputSha256` matches snapshots |
 | Dark mode | A validated dark palette; print stays light | **Done** | e2e dark-theme test |
 | Stock splits | `SPLIT` transactions, contract 1.2, a cache that survives a split | **Done** | `splitsRestateEarlierTrades`; the split fixture leaves all 444 reference values unchanged; `transactions.test.ts`, `market.test.ts` |
+| Accounts by email | Email confirmation and password reset that can't be used to take over or find accounts | **Done** | `email.test.ts` (7 tests); e2e confirm-and-reset flow |
+| Guest sessions | A first screen with sign in, create account or continue as a guest; each guest gets a private, editable copy of the sample portfolio for 24 hours | **Done** | `guest.test.ts` (6 tests); e2e guest flow |
+| Backups off the VM | Each dump copied to a bucket the VM can add to but not delete from | **Done in code** | `deploy/backup.test.sh`; the real bucket **[verify]** |
 
 ## Next, in order of what it would buy
 
@@ -31,17 +34,30 @@ each phase closed, with its evidence, and what is left. Status as of
 2. ~~**Refresh the walkthrough.**~~ Done 2026-12-13: re-recorded with live
    prices, with new steps for alerts, the report period and Download PDF, and
    the dark theme ([walkthrough.md](walkthrough.md)).
-3. **Backups off the VM.** Today they stay on the machine they protect
-   ([05](05-security.md#known-gaps)).
-4. **Password reset and email verification.** Needs an email provider.
-5. **Indian listings.** A paid Twelve Data plan or a second provider behind
-   the same interface ([PLAN.md](../PLAN.md#open-decisions)).
-6. **More than one instance.** Rate limits to Postgres, one elected alert
-   runner. Only worth it if the single VM runs out.
+3. ~~**Backups off the VM.**~~ Done in code 2026-12-13: `deploy/backup.sh`
+   copies each dump to a Cloud Storage bucket when `BACKUP_BUCKET` is set, with
+   a lifecycle rule and a write-only role written up in
+   [07](07-deployment.md#6-backups-off-the-vm), and `deploy/backup.test.sh` in
+   CI. Not yet run against a real bucket **[verify]**.
+4. ~~**Password reset and email verification.**~~ Done 2026-12-13: one-time
+   hashed links over any SMTP provider, every session signed out on reset, no
+   account enumeration ([05](05-security.md#threats-and-controls)). In
+   development the emails are logged instead of sent.
+
+## Out of scope (decided 2026-12-13)
+
+InvestEdge is a portfolio project, not a product with users to support, so
+these will not be built. Each stays listed as a limitation where it applies.
+
+- **Indian listings.** They need a paid Twelve Data plan or a second provider
+  ([PLAN.md](../PLAN.md#open-decisions)).
+- **More than one instance.** One VM is the whole deployment
+  ([09](09-risks.md#r10-running-more-than-one-instance-low-likelihood-medium-impact)).
 
 ## Cut line
 
-Item 3 matters for trusting the data; item 1, now done, was the one that
-mattered for trusting the numbers. Items 4–6 are extensions. The project's
-claim, that every number follows a written definition and an independent
-check agrees with it, doesn't depend on them.
+Every roadmap item is done in code. What's left is running the deployment
+for real: one VM deployment recorded, and the backup bucket set up and checked
+(both marked **[verify]**). The project's claim, that every number follows a
+written definition and an independent check agrees with it, doesn't depend on
+anything out of scope.

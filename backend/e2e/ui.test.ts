@@ -169,7 +169,7 @@ test('download all data, then delete the account from the UI', async () => {
   await page.getByLabel('Delete account: enter your password').fill(PASSWORD)
   page.once('dialog', (d) => d.accept())
   await page.getByRole('button', { name: 'Delete account' }).click()
-  await h1('Overview')
+  await h1('Portfolio analytics where every number is checked')
   await page.getByRole('link', { name: 'Create account' }).waitFor()
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM users WHERE email = $1', [EMAIL])).rows[0].n, 0)
 
@@ -203,7 +203,7 @@ test('confirm the email from its link, then reset a forgotten password from anot
   assert.equal(await banner.count(), 0)
 
   await p.getByRole('button', { name: 'Sign out' }).click()
-  await heading('Overview')
+  await heading('Portfolio analytics where every number is checked')
   await p.goto(`${base()}/#/login`)
   await p.getByRole('link', { name: 'Forgot your password?' }).click()
   await heading('Reset password')
@@ -216,6 +216,36 @@ test('confirm the email from its link, then reset a forgotten password from anot
   await p.getByLabel('New password').fill('a brand new passphrase')
   await p.getByRole('button', { name: 'Set password and sign in' }).click()
   await heading('Portfolios')
+  await context.close()
+})
+
+test('the first screen offers a guest session that works like an account and is gone at sign-out', async () => {
+  const context = await browser.newContext()
+  const p = await context.newPage()
+  p.setDefaultTimeout(15_000)
+  p.on('pageerror', (e) => errors.push(e.message))
+  const heading = (name: string) => p.getByRole('heading', { level: 1, name, exact: true }).waitFor()
+
+  await p.goto(base())
+  await heading('Portfolio analytics where every number is checked')
+  for (const name of ['Sign in', 'Create account']) await p.getByRole('link', { name, exact: true }).waitFor()
+  await p.getByRole('button', { name: 'Continue as guest' }).click()
+  await heading('Sample portfolio · Overview')
+  await p.getByText('Guest session, deleted when you sign out or after 24 hours').waitFor()
+  const id = Number((await pool.query("SELECT id FROM users WHERE guest_expires_at IS NOT NULL ORDER BY id DESC LIMIT 1")).rows[0].id)
+
+  // It's a real portfolio: the guest can change it.
+  await p.getByRole('navigation', { name: 'Views' }).getByRole('link', { name: 'Transactions', exact: true }).click()
+  await p.getByRole('button', { name: 'Add transaction' }).click()
+  await p.getByLabel('Type').selectOption('DEPOSIT')
+  await p.getByLabel('Amount').fill('2500')
+  await p.getByRole('button', { name: 'Save', exact: true }).click()
+  await p.getByRole('cell', { name: '$2,500.00' }).waitFor()
+
+  p.once('dialog', (d) => d.accept())
+  await p.getByRole('button', { name: 'Sign out' }).click()
+  await heading('Portfolio analytics where every number is checked')
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM users WHERE id = $1', [id])).rows[0].n, 0)
   await context.close()
 })
 

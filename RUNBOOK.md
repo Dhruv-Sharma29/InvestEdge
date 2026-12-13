@@ -96,6 +96,6 @@ and restart. Removing it from a file does not un-expose it.
 
 ## Not in this runbook
 
-- Indian listings (needs a paid data plan or another provider).
-- Copying backups off the VM: the owner's step, described in
-  [docs/07-deployment.md](docs/07-deployment.md).
+- Indian listings: out of scope (needs a paid data plan or another provider).
+- Setting up the backup bucket: a one-time step, described in
+  [docs/07-deployment.md](docs/07-deployment.md#6-backups-off-the-vm).

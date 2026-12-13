@@ -8,6 +8,7 @@ import { dbReady, pool } from '../db.ts'
 import { Checker, HttpError, PG_UNIQUE_VIOLATION, rateLimit } from '../http.ts'
 import { log } from '../logger.ts'
 import { appUrl, mailEnabled, sendMail } from '../mail.ts'
+import { demoBook } from './demo.ts'
 import { SUMMARY, summary } from './snapshots.ts'
 import { ENGINE_ORDER, TX_COLS, txJson } from './transactions.ts'
 
@@ -17,7 +18,7 @@ const COOKIE_OPTS = { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_
 const SCRYPT = { N: 16384, r: 8, p: 1 }
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-export interface SessionUser { id: number; email: string; emailVerified: boolean }
+export interface SessionUser { id: number; email: string; emailVerified: boolean; guest: boolean }
 
 const scrypt = (pw: string, salt: Buffer, len: number, opts: ScryptOptions) =>
   new Promise<Buffer>((resolve, reject) => scryptCb(pw, salt, len, opts, (e, key) => (e ? reject(e) : resolve(key))))
@@ -64,13 +65,13 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   if (!token) throw new HttpError(401, 'Sign in required')
   await dbReady()
   const { rows } = await pool.query(
-    `SELECT u.id, u.email, u.email_verified_at IS NOT NULL AS verified
+    `SELECT u.id, u.email, u.email_verified_at IS NOT NULL AS verified, u.guest_expires_at IS NOT NULL AS guest
      FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = $1 AND s.expires_at > now()`,
+     WHERE s.token_hash = $1 AND s.expires_at > now() AND (u.guest_expires_at IS NULL OR u.guest_expires_at > now())`,
     [sha256(token)],
   )
   if (!rows.length) throw new HttpError(401, 'Sign in required')
-  res.locals.user = { id: Number(rows[0].id), email: rows[0].email, emailVerified: rows[0].verified } satisfies SessionUser
+  res.locals.user = { id: Number(rows[0].id), email: rows[0].email, emailVerified: rows[0].verified, guest: rows[0].guest } satisfies SessionUser
   next()
 }
 
@@ -138,7 +139,7 @@ authRouter.post('/register', registerLimit, async (req, res) => {
   }
   await startSession(res, id)
   if (mailEnabled()) sendLater(id, email, 'verify')
-  res.status(201).json({ user: { id: Number(id), email, emailVerified: false } })
+  res.status(201).json({ user: { id: Number(id), email, emailVerified: false, guest: false } })
 })
 
 authRouter.post('/login', loginLimit, async (req, res) => {
@@ -149,17 +150,57 @@ authRouter.post('/login', loginLimit, async (req, res) => {
   if (!rows.length || !ok) throw new HttpError(401, 'Invalid email or password')
   loginLimit.reset(req, res)
   await startSession(res, rows[0].id)
-  res.json({ user: { id: Number(rows[0].id), email, emailVerified: rows[0].verified } })
+  res.json({ user: { id: Number(rows[0].id), email, emailVerified: rows[0].verified, guest: false } })
 })
 
+// Signing out of a guest account deletes it: nothing could sign back into it anyway.
 authRouter.post('/logout', async (req, res) => {
   const token = readCookie(req, COOKIE)
   if (token) {
     await dbReady()
+    await pool.query(
+      `DELETE FROM users WHERE guest_expires_at IS NOT NULL AND id = (SELECT user_id FROM sessions WHERE token_hash = $1)`, [sha256(token)])
     await pool.query('DELETE FROM sessions WHERE token_hash = $1', [sha256(token)])
   }
   res.clearCookie(COOKIE, COOKIE_OPTS)
   res.status(204).end()
+})
+
+// ---------- guests ----------
+
+// One click, nothing to fill in: a private account holding the sample portfolio, which the guest can
+// change freely and which is deleted after GUEST_HOURS (or at sign-out). Each guest gets its own
+// copy, so one guest's edits never show up for another.
+const GUEST_HOURS = 24
+const guestLimit = rateLimit(10, 60 * 60_000)
+authRouter.post('/guest', guestLimit, async (_req, res) => {
+  await dbReady()
+  const book = await demoBook()
+  // ponytail: expired guests are swept when the next one arrives (they can't sign in meanwhile);
+  // a timer would also clear them on a server nobody visits.
+  await pool.query('DELETE FROM users WHERE guest_expires_at < now()')
+  const client = await pool.connect()
+  let user, portfolioId
+  try {
+    await client.query('BEGIN')
+    user = (await client.query(
+      `INSERT INTO users (email, password_hash, guest_expires_at) VALUES ($1, 'guest', now() + make_interval(hours => $2))
+       RETURNING id, email`,
+      [`guest-${randomBytes(9).toString('base64url')}@guest.invalid`, GUEST_HOURS])).rows[0]
+    portfolioId = Number((await client.query(
+      "INSERT INTO portfolios (user_id, name) VALUES ($1, 'Sample portfolio') RETURNING id", [user.id])).rows[0].id)
+    const insert = 'INSERT INTO transactions (portfolio_id, type, trade_date, symbol, quantity, price, amount) VALUES ($1, $2, $3, $4, $5, $6, $7)'
+    for (const t of book.trades) await client.query(insert, [portfolioId, t.side, t.date, t.symbol, t.qty, t.price.toFixed(8), null])
+    for (const [date, type, symbol, amount] of book.cash) await client.query(insert, [portfolioId, type, date, symbol || null, null, null, amount])
+    await client.query('COMMIT')
+  } catch (e) {
+    await client.query('ROLLBACK')
+    throw e
+  } finally {
+    client.release()
+  }
+  await startSession(res, user.id)
+  res.status(201).json({ user: { id: Number(user.id), email: user.email, emailVerified: false, guest: true }, portfolioId })
 })
 
 authRouter.get('/me', requireAuth, (_req, res) => {
@@ -171,6 +212,7 @@ const resendLimit = rateLimit(3, 60 * 60_000, (_req, res) => String((res.locals.
 authRouter.post('/verify-email/send', requireAuth, resendLimit, async (_req, res) => {
   const user = res.locals.user as SessionUser
   if (user.emailVerified) return void res.status(204).end()
+  if (user.guest) throw new HttpError(400, 'A guest account has no email')
   if (!mailEnabled()) throw new HttpError(503, MAIL_OFF)
   await sendLink(user.id, user.email, 'verify')
   res.status(202).json({ message: `We sent a link to ${user.email}.` })
@@ -197,7 +239,7 @@ authRouter.post('/password-reset/request', resetAddressLimit, resetEmailLimit, a
   c.done()
   if (!mailEnabled()) throw new HttpError(503, MAIL_OFF)
   await dbReady()
-  const { rows } = await pool.query('SELECT id FROM users WHERE email = $1', [email])
+  const { rows } = await pool.query('SELECT id FROM users WHERE email = $1 AND guest_expires_at IS NULL', [email])
   if (rows.length) sendLater(rows[0].id, email, 'reset')
   res.status(202).json({ message: `If an account uses ${email}, we sent it a link. It works for ${LINK_HOURS.reset} hour.` })
 })

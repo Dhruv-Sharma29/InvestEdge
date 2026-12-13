@@ -14,17 +14,27 @@ export const demoRouter = Router()
 
 // The sample trades carry no price: each fills at that day's close, so the book fits whatever prices
 // are in use (live or simulated) and no gain or loss appears from a fill far from the market.
-export async function analyzeDemo(lab?: Lab) {
+// Guest accounts start from the same book, with these prices written into their transactions.
+export async function demoBook() {
   const [securities, trades, cash] = await Promise.all(['securities.csv', 'trades.csv', 'cash.csv'].map(readData))
   const symbols = rows(securities).map((r) => r.split(',')[0])
   const book = rows(trades).map((r) => r.split(',')) // date,symbol,side,qty
   // Same range analyze asks for, so this is served from the cache it uses.
   const { closes } = await getCloses(symbols, historyStart([...rows(trades), ...rows(cash)]))
   const series = (s: string) => closes.filter((c) => c.symbol === s).sort((a, b) => (a.date < b.date ? -1 : 1))
+  return {
+    symbols,
+    trades: book.map(([d, s, side, q]) => ({ date: d, symbol: s, side, qty: q, price: rateOn(series(s), d) })),
+    cash: rows(cash).map((r) => r.split(',')), // date,type,symbol,amount
+  }
+}
+
+export async function analyzeDemo(lab?: Lab) {
+  const { symbols, trades, cash } = await demoBook()
   return analyze({
     symbols,
-    trades: book.map(([d, s, side, q]) => `${d},${s},${side},${q},${rateOn(series(s), d)},0`),
-    cash: rows(cash),
+    trades: trades.map((t) => `${t.date},${t.symbol},${t.side},${t.qty},${t.price},0`),
+    cash: cash.map((c) => c.join(',')),
   }, lab)
 }
 

@@ -12,17 +12,18 @@ import { savedTheme, setTheme } from './theme.js'
 const BASE_VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk'], ['lab', 'Lab'], ['ask', 'Ask'], ['report', 'Report']]
 const DEMO_VIEWS = [...BASE_VIEWS, ['news', 'News']]
 const PORTFOLIO_VIEWS = [...BASE_VIEWS, ['news', 'News'], ['alerts', 'Alerts'], ['transactions', 'Transactions'], ['snapshots', 'Snapshots']]
-const PAGES = { login: 'Sign in', register: 'Create account', portfolios: 'Portfolios', forgot: 'Reset password', reset: 'Choose a new password', verify: 'Confirm email' }
+const PAGES = { welcome: 'Welcome', login: 'Sign in', register: 'Create account', portfolios: 'Portfolios', forgot: 'Reset password', reset: 'Choose a new password', verify: 'Confirm email' }
 const RANGES = [['1M', 30], ['3M', 91], ['6M', 182], ['1Y', 365], ['All', Infinity]]
 const REFRESH_MS = 15_000
 
-// #/overview (demo), #/p/12/holdings (a portfolio), #/login, #/register, #/portfolios, #/forgot,
+// #/ (welcome), #/overview (demo), #/p/12/holdings (a portfolio), #/login, #/register, #/portfolios, #/forgot,
 // and #/reset?token=… and #/verify?token=… from the emails.
 // A query after the path carries view options: #/p/12/report?from=2026-01-01.
 function parseHash() {
   const [path, query] = location.hash.replace(/^#\/?/, '').split('?')
   const [a, b, c] = path.split('/')
   const from = new URLSearchParams(query).get('from')
+  if (!a) return { page: 'welcome' }
   if (PAGES[a]) return { page: a, token: new URLSearchParams(query).get('token') ?? '' }
   if (a === 'p' && /^\d+$/.test(b ?? '')) {
     return { page: 'dash', pid: Number(b), view: PORTFOLIO_VIEWS.some(([k]) => k === c) ? c : 'overview', from }
@@ -81,6 +82,34 @@ function Delta({ value, pct, suffix }) {
       <span aria-hidden="true">{t === 'up' ? '▲' : t === 'down' ? '▼' : '•'}</span>
       {f.signedMoney(value)} ({f.signedPct(pct)}){suffix && <span className="muted"> {suffix}</span>}
     </span>
+  )
+}
+
+// The first screen for a signed-out visitor: sign in, create an account, or try it as a guest.
+function Welcome({ onGuest }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  const guest = async () => {
+    setBusy(true)
+    setErr(null)
+    try { onGuest(await api('POST', '/api/v1/auth/guest')) } catch (e) { setErr(e); setBusy(false) }
+  }
+  return (
+    <main className="welcome">
+      <div className="welcome-card">
+        <div className="brand"><Logo /><span>InvestEdge</span></div>
+        <h1>Portfolio analytics where every number is checked</h1>
+        <p className="muted">Returns, risk and a portfolio lab from a C++ engine, matched against an independent reference implementation.</p>
+        <button className="btn primary welcome-guest" onClick={guest} disabled={busy}>{busy ? 'Setting up your sample portfolio…' : 'Continue as guest'}</button>
+        <p className="muted small">Get a sample portfolio of your own to explore and edit. No sign-up. It's deleted when you sign out, or after 24 hours.</p>
+        {err && <p className="field-error" role="alert">{err.message}</p>}
+        <div className="welcome-accounts">
+          <a className="btn" href="#/login">Sign in</a>
+          <a className="btn" href="#/register">Create account</a>
+        </div>
+        <a className="link" href="#/overview">Or look around the read-only demo</a>
+      </div>
+    </main>
   )
 }
 
@@ -469,29 +498,35 @@ export default function App() {
   f.setCurrency(currency)
 
   // Signed-out visitors on a private page go to sign in; signed-in ones don't need the auth pages.
-  // Reads the live hash, not route state, so a sign-out that already moved to the demo isn't bounced to sign in.
+  // Reads the live hash, not route state, which lags a render behind: otherwise a sign-out that already moved
+  // to the welcome screen is bounced to sign in, and a new guest is bounced off their sample portfolio.
   const needsAuth = route.page === 'portfolios' || (isDash && route.pid)
   useEffect(() => {
     const live = parseHash()
     if (user === null && (live.page === 'portfolios' || live.pid)) location.hash = '#/login'
-    if (user && (route.page === 'login' || route.page === 'register')) location.hash = '#/portfolios'
+    if (user && ['login', 'register', 'welcome'].includes(live.page)) location.hash = '#/portfolios'
   }, [user, needsAuth, route.page])
 
   const signedOut = () => {
-    location.hash = '#/overview'
     setUser(null)
     setPortfolios([])
+    location.hash = '#/'
   }
   const signOut = async () => {
+    if (user?.guest && !confirm('Signing out deletes this guest session and every change you made in it.')) return
     await api('POST', '/api/v1/auth/logout').catch(() => {})
     signedOut()
   }
   const prefix = route.pid ? `#/p/${route.pid}/` : '#/'
 
+  if (route.page === 'welcome' && !user) {
+    return user === null ? <Welcome onGuest={(r) => { setUser(r.user); location.hash = `#/p/${r.portfolioId}/overview` }} /> : null
+  }
+
   return (
     <div className="shell">
       <aside className="side">
-        <a className="brand" href="#/overview"><Logo /><span>InvestEdge</span></a>
+        <a className="brand" href={user ? '#/portfolios' : '#/'}><Logo /><span>InvestEdge</span></a>
         {user && (
           <div className="switcher">
             <label htmlFor="portfolio-switch" className="eyebrow">Portfolio</label>
@@ -513,7 +548,9 @@ export default function App() {
           {user ? (
             <>
               <a href="#/portfolios" className={route.page === 'portfolios' ? 'on' : ''}>Manage portfolios</a>
-              <div className="muted small ellipsis" title={user.email}>{user.email}</div>
+              {user.guest
+                ? <div className="muted small">Guest session, deleted when you sign out or after 24 hours</div>
+                : <div className="muted small ellipsis" title={user.email}>{user.email}</div>}
               <button className="btn" onClick={signOut}>Sign out</button>
             </>
           ) : user === null && (
@@ -546,7 +583,7 @@ export default function App() {
           )}
         </header>
 
-        {user && user.emailVerified === false && route.page !== 'verify' && <VerifyBanner email={user.email} />}
+        {user && !user.guest && user.emailVerified === false && route.page !== 'verify' && <VerifyBanner email={user.email} />}
         {(route.page === 'login' || route.page === 'register') && (
           <AuthPage mode={route.page} onAuthed={(u) => { setUser(u); location.hash = '#/portfolios' }} />
         )}
@@ -558,7 +595,7 @@ export default function App() {
         {route.page === 'portfolios' && user && (
           <>
             <PortfoliosPage portfolios={portfolios} reload={loadPortfolios} />
-            <AccountCard onDeleted={signedOut} />
+            <AccountCard onDeleted={signedOut} guest={user.guest} />
           </>
         )}
 

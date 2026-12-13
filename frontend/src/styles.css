@@ -362,3 +362,13 @@ td.wrap { white-space: normal; }
 }
 .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .link-btn:hover { color: var(--accent-hover); }
+
+/* Welcome: the signed-out first screen, one centered column on the paper grid. */
+.welcome { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+.welcome-card { width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 14px; }
+.welcome-card .brand { margin-bottom: 18px; }
+.welcome-card h1 { font-size: 34px; line-height: 1.12; font-weight: 600; }
+.welcome-card > p { margin: 0; }
+.welcome-guest { padding: 12px 18px; font-size: 15px; margin-top: 10px; }
+.welcome-accounts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.welcome-accounts .btn { text-align: center; text-decoration: none; }
