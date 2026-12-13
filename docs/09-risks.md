@@ -1,4 +1,4 @@
-# Risks and limitations
+# 09 — Risks and failure modes
 
 Two kinds of risk: **correctness risks**, where the app runs but a number
 misleads someone, and **operational risks**, where it stops running or loses
@@ -18,7 +18,7 @@ the fill price for returns, a missing bar carried forward.
 
 **Detection:** none automatic; this is a judgment about definitions.
 **Mitigation:** every convention is in
-[engine-contract.md](engine-contract.md#methodology), the risk-free rate is
+[02](02-engine-contract.md#methodology), the risk-free rate is
 shown in the UI, and the report prints a one-line definition beside each risk
 figure.
 
@@ -83,13 +83,13 @@ US listings only.
 **Mitigation:** a Postgres cache that tops up only new bars, a per-minute
 budget, and a message when a portfolio with many new symbols fills in over a
 couple of minutes. Indian listings need a paid plan or another provider behind
-the same interface ([plan.md](plan.md#open-decisions)).
+the same interface ([PLAN.md](../PLAN.md#open-decisions)).
 
 ### R8: Data loss on the VM *(low likelihood, high impact)*
 
 Nightly backups are kept 14 days, but on the same VM.
 
-**Mitigation:** [deployment.md](deployment.md) tells the owner to download a
+**Mitigation:** [07](07-deployment.md) tells the owner to download a
 backup now and then. Deleting the `pgdata` volume (`docker compose down -v`)
 deletes every account; the deployment guide warns about it.
 
@@ -109,12 +109,47 @@ Rate limits are per process, and every instance would run the alert timer.
 
 **Mitigation:** the deployment runs one instance. Alert firings stay single
 because each check locks its rule row; only the engine work repeats. The code
-marks both places to change ([architecture.md](architecture.md#design-decisions)).
+marks both places to change ([01](01-architecture.md#design-decisions)).
 
 ### R11: Provider terms *(open)*
 
 Showing Twelve Data prices on a public deployment may need a check of its
-terms. The demo mode avoids the question ([plan.md](plan.md#open-decisions)).
+terms. The demo mode avoids the question ([PLAN.md](../PLAN.md#open-decisions)).
+
+## Claim hygiene
+
+Say:
+- "Every metric matches an independent Python implementation: 444 values to a
+  relative tolerance of 1e-9 on a frozen fixture with fees, deposits, a
+  withdrawal and dividends."
+- "Every portfolio on the efficient frontier is shown optimal from its KKT
+  conditions, and the Monte Carlo is replayed draw for draw."
+- "Ask InvestEdge's answers are checked number by number against the engine
+  output; 8/8 fixed questions passed on 2026-12-08."
+
+Don't say:
+- "Accurate to the cent against my broker." The engine follows its own
+  written conventions, which may differ from a broker's.
+- "It predicts returns" or "the optimizer finds the best portfolio." The lab
+  describes the last year of returns and is labeled hypothetical.
+- "The AI never makes mistakes." It never states a number the engine didn't
+  produce, which is narrower.
+- "Production-ready at scale." One instance, in-memory rate limits.
+
+## The question to have a real answer for
+
+> "How do you know the numbers are right?"
+
+Two ways, and they cover different mistakes. Unit tests with hand-worked
+values catch errors in small cases. A second implementation in Python, written
+from the definitions document rather than from the C++, catches errors that
+only show up with many days, several symbols, fees, dividends and a withdrawal
+together; the two agree on 444 values to 1e-9. For the optimizer, agreement
+isn't the right test, because two solvers can stop at slightly different
+points, so the reference checks optimality itself. The follow-up worth
+volunteering: two implementations of the same definition can share a wrong
+definition, which is why every convention is written down and shown next to
+its number, so a reader can disagree with it (R1).
 
 ## Limitations, in one list
 
@@ -125,6 +160,6 @@ terms. The demo mode avoids the question ([plan.md](plan.md#open-decisions)).
   exact tangency portfolio.
 - No commas inside CSV fields in the engine input.
 - No email verification, password reset or second factor
-  ([security.md](security.md#known-gaps)).
+  ([05](05-security.md#known-gaps)).
 - Not investment advice. Built for learning portfolio math and full-stack
   design.

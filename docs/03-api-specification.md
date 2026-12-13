@@ -1,4 +1,4 @@
-# API specification (v1)
+# 03 — API specification (v1)
 
 Base path: `/api/v1`. Request and response bodies are JSON.
 
@@ -178,7 +178,7 @@ optional:
 | `shocks` | `[]` | up to 10 of `{ scope: "market" \| "sector" \| "symbol", target, move }`; `target` (not for market) up to 60 characters without commas or line breaks; `move` above −1 and at most 1 |
 
 Returns 200 `{ source, warning, baseCurrency, fx, sectorOrder, benchmarkLabel, asOf, lab }`,
-`lab` as in [engine-contract.md](engine-contract.md#portfolio-lab). When the
+`lab` as in [02](02-engine-contract.md#portfolio-lab). When the
 lab can't run (fewer than two holdings, or a cap below 1 / holdings) `lab` is
 `{ reason }`, still 200. 400 with field errors for invalid settings, or for a
 portfolio with no transactions.
@@ -302,7 +302,7 @@ is auto-funded.
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/demo/portfolio` | The engine report (see [engine-contract.md](engine-contract.md)) for the sample book, plus `source` (`demo` or `twelvedata`), `warning` (set when cached prices could not be refreshed), `baseCurrency`, `fx`, `sectorOrder`, `benchmarkLabel` and `inputSha256` (SHA-256 of the exact engine input; a snapshot of the same data stores the same hash) |
+| GET | `/demo/portfolio` | The engine report (see [02](02-engine-contract.md)) for the sample book, plus `source` (`demo` or `twelvedata`), `warning` (set when cached prices could not be refreshed), `baseCurrency`, `fx`, `sectorOrder`, `benchmarkLabel` and `inputSha256` (SHA-256 of the exact engine input; a snapshot of the same data stores the same hash) |
 | POST | `/demo/ask` | Ask InvestEdge for the sample book (see [Ask InvestEdge](#ask-investedge)) |
 | POST | `/demo/lab` | The portfolio lab for the sample book (see [Portfolio lab](#portfolio-lab)) |
 | GET | `/demo/report.pdf?from=YYYY-MM-DD` | The report for the sample book as a PDF (see [Report PDF](#report-pdf-sign-in-required)); `InvestEdge demo report[ from <date>].pdf` |

@@ -1,8 +1,21 @@
-# Testing and validation
+# 06 — Evaluation
 
-The project's rule is that a calculation is done when an independent check
-agrees with it, not when the dashboard shows it. This page lists the checks,
-what each one would catch, and how to run them. Counts are as of 2026-12-11.
+Every result the project claims, with the command that produces it and the
+date it was last run. If a number elsewhere in the docs disagrees with the
+command's output, the output wins.
+
+## What question each part answers
+
+| Question | Check | Result | Last run |
+|---|---|---|---|
+| Does each metric follow its written definition? | `make -C engine check`: an independent Python implementation on a frozen fixture | 444/444 values match to a relative tolerance of 1e-9 (21 portfolio metrics, 423 lab values) | 2026-12-11 |
+| Is every lab portfolio actually optimal? | The same check, from the KKT conditions | Every frontier point passes | 2026-12-11 |
+| Can the engine's output change shape by accident? | `shape_check.py` against `tests/fixtures/output_shape.txt` | 155 key paths match contract 1.1 | 2026-12-11 |
+| Are small cases right by hand? | `make -C engine test` | 18/18 | 2026-12-11 |
+| Does the API keep data, ownership and money rules? | `npm --prefix backend test` against real Postgres | 102/102 in 12 files | 2026-12-11 |
+| Does the product work in a real browser? | `npm run test:e2e` in Google Chrome | 9/9 | 2026-12-11 |
+| Does Ask InvestEdge stay inside the engine's numbers? | `npm --prefix backend run eval:ask` against the real model | 8/8 on `gemini-3.5-flash-lite` | 2026-12-08 |
+| Does all of it pass on a clean machine? | GitHub Actions on every push | Both jobs green on `ab7d1ef` (build 56 s, image 1 min 11 s) | 2026-12-13 |
 
 ## The layers
 
@@ -25,7 +38,7 @@ keys, against the simulated market.
 Unit tests with hand-derived values catch mistakes in small cases. They don't
 catch a mistake that only appears with many days, several symbols, fees,
 dividends and a withdrawal together. The Python reference is written from
-[engine-contract.md](engine-contract.md#methodology), not from the C++, and
+[02](02-engine-contract.md#methodology), not from the C++, and
 uses plain loops where the engine uses deques, heaps and Welford updates. Two
 different implementations of the written definition agreeing to 1e-9 is
 strong evidence both follow it.
@@ -97,7 +110,7 @@ removed once to see the test fail:
 
 ## Changing a metric
 
-1. Write the definition in [engine-contract.md](engine-contract.md) first.
+1. Write the definition in [02](02-engine-contract.md) first.
 2. Add a unit test with a value worked out by hand.
 3. Implement it in the engine, then in `reference_check.py` from the written
    definition (without looking at the C++).
@@ -106,3 +119,19 @@ removed once to see the test fail:
    `--write`. A removed or renamed key is a major bump.
 5. Bump `ENGINE_VERSION` in `engine/src/engine.hpp` whenever an existing number could change, so old
    snapshots explain why they differ.
+
+## Not measured
+
+- **Accuracy against a broker statement.** The engine is checked against its
+  own written definitions, not against any broker's numbers
+  ([09](09-risks.md#r1-a-convention-a-reader-doesnt-expect-medium-likelihood-high-impact)).
+- **Load.** No throughput or latency test. Memory figures (about 110 MB idle,
+  about 270 MB peak while making a PDF) were measured once in the container,
+  not under concurrent users.
+- **The quality of Ask InvestEdge's explanations.** The evaluation checks
+  numbers, recommendations and prediction language, not whether the reasoning
+  is right.
+- **Real market data in CI.** Every automated test runs on the simulated
+  market or a scripted Twelve Data.
+- **A full VM deployment from this checkout.** CI builds the image; the
+  deployment guide's steps are not re-run automatically **[verify]**.

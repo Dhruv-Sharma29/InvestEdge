@@ -1,4 +1,4 @@
-# Engine contract (1.1)
+# 02 — Engine contract (1.1)
 
 The C++ engine (`engine/build/investedge-engine`) is a pure function: CSV
 sections on stdin, one JSON object on stdout. It has no network, file or clock

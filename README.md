@@ -1,29 +1,27 @@
 # InvestEdge
 
-A portfolio analytics dashboard. You keep a ledger of trades, deposits,
-dividends and fees, and a C++ engine replays it day by day to compute FIFO
-cost basis, realized and unrealized P&L, time- and money-weighted returns and
-risk metrics. A Node API with accounts and PostgreSQL feeds the results to a
-React dashboard.
+A portfolio analytics app. You keep a ledger of trades, deposits, dividends
+and fees; a **C++ engine** replays it day by day to compute FIFO cost basis,
+P&L, time- and money-weighted returns and risk; a **Node API** with accounts
+and **PostgreSQL** serves the results to a **React** dashboard. Every metric
+matches **an independent Python implementation**, 444 values to a relative
+tolerance of 1e-9.
+
+> **Status:** complete (phases 0–8, alerts, reports, dark mode). Reference
+> check 444/444, API tests 102/102, browser tests 9/9 (2026-12-11); Ask
+> InvestEdge evaluation 8/8 (2026-12-08); CI green (2026-12-13). Runs with
+> **no API keys** on a simulated market, labeled as such. Not done: stock
+> splits, backups off the VM, password reset.
 
 Try the public demo without an account, or sign up to keep your own
 portfolios: add transactions one by one or import a CSV (previewed,
 validated and de-duplicated before anything is saved), and export it back.
-Alerts watch a portfolio for a price level, a drawdown, rising volatility, one
-holding growing too large or falling behind the S&P 500, and log when each
-starts to hold. The Report view turns any portfolio into an A4 PDF, for the
-full history, the year to date, the last 12, 6 or 3 months or a custom start:
-summary, benchmark, risk, holdings, activity and the engine version plus a
-SHA-256 of the exact engine input, so a saved snapshot can show which data
-produced it. Download PDF renders it on the server in headless Chrome; Save
-as PDF uses the browser's print dialog. A switch in the sidebar picks a light
-or dark theme, or follows the system setting.
-
-It runs with **no API keys**. Without keys it uses a
-deterministic simulated market, clearly labeled in the UI. Add a Twelve Data
-key to use real daily closes, cached in Postgres so the free plan's limits
-stretch. Portfolios can be valued in rupees, euros or other currencies: a
-dollar stock in a rupee portfolio is converted at each day's rate.
+Portfolios can be valued in rupees, euros or other currencies, converted at
+each day's rate. Alerts watch for a price level, a drawdown, rising
+volatility, one holding growing too large or falling behind the S&P 500. The
+Report view makes an A4 PDF for any period, stating the engine version and a
+SHA-256 of the exact engine input. Ask InvestEdge explains the numbers in
+plain language. A sidebar switch picks a light or dark theme.
 
 ![Overview](screenshots/overview.png)
 
@@ -34,6 +32,64 @@ dollar stock in a rupee portfolio is converted at each day's rate.
 **[Walkthrough](docs/walkthrough.md)** of the full workflow, from sign-up and a CSV
 import to the lab, Ask InvestEdge and export, with screenshots. To try it yourself,
 import one of the [demo portfolios](docs/demo-data/README.md).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI[React UI] -->|JSON, session cookie| API[Node + Express 5<br/>accounts, ownership,<br/>ledger, prices, FX, alerts]
+    API -->|stdin: CSV sections| ENG[C++17 engine<br/>pure function]
+    ENG -->|stdout: one JSON report| API
+    API <--> PG[(PostgreSQL 17)]
+    API -. optional .-> EXT[Twelve Data, NewsAPI,<br/>Gemini]
+    FIX[Frozen fixture] --> ENG
+    FIX --> REF[Python reference]
+    ENG --> CMP{444 values<br/>to 1e-9}
+    REF --> CMP
+```
+
+The engine has no network, file or clock access, so the same input always
+gives the same output, a snapshot can be re-run years later, and no request
+data ever reaches a command line. Node decides who may see what and gathers
+the data; it never computes a number shown to a user. Components and the
+eight design decisions are in [docs/01-architecture.md](docs/01-architecture.md);
+every formula is defined in [docs/02-engine-contract.md](docs/02-engine-contract.md).
+
+## Results
+
+### Correctness: every metric checked twice
+
+| Check | Result | Command |
+| --- | --- | --- |
+| Independent Python implementation, frozen fixture with fees, deposits, a withdrawal and dividends | 444/444 values to 1e-9 (21 portfolio metrics, 423 lab values) | `make -C engine check` |
+| Every efficient-frontier portfolio optimal by its KKT conditions | All 15 points | same |
+| Monte Carlo replayed draw for draw with the reference's own SplitMix64 | Exact | same |
+| Output shape pinned to the contract | 155 key paths, contract 1.1 | same |
+| Hand-worked unit tests | 18/18 | `make -C engine test` |
+
+### The product around it
+
+| Check | Result | Command |
+| --- | --- | --- |
+| API against a real Postgres: ownership on every route, oversell under edits, CSV import, snapshots, alerts, rate limits | 102/102 | `npm --prefix backend test` |
+| The built UI in Google Chrome: demo, sign-up, import, report and PDF, dark theme, alerts, export, account deletion | 9/9 | `npm run test:e2e` |
+| Ask InvestEdge cites only engine numbers, recommends no trade, predicts nothing | 8/8 on `gemini-3.5-flash-lite` | `npm --prefix backend run eval:ask` |
+
+**Scope of the claim.** The numbers follow the written definitions exactly.
+Not claimed: matching a broker's statement, forecasting (the lab describes the
+last year and is labeled hypothetical), or correct reasoning from Ask
+InvestEdge beyond its numbers. Every result above, with its date, is in
+[docs/06-evaluation.md](docs/06-evaluation.md).
+
+### Bugs the checks found (each reproduced, then fixed)
+
+1. **Rolling volatility drifted:** a running sum of squares lost precision. A hand-worked unit test caught it; the engine uses Welford's update.
+2. **Oversized bodies returned 500:** the security suite found it; now 413.
+3. **A month-13 report date returned 500:** now 400 with a field error, tested with other near-dates.
+4. **Snapshots and live analytics disagreed on a key:** the existing snapshot test caught it when `inputSha256` was added.
+5. **The concurrency test was proven, not assumed:** removing the alert row lock makes it fail.
+
+Details in [docs/11-implementation-notes.md](docs/11-implementation-notes.md).
 
 ## What it computes
 
@@ -54,55 +110,24 @@ import one of the [demo portfolios](docs/demo-data/README.md).
 | Monte Carlo (Lab) | Bootstrap of past days of the current mix from a seeded SplitMix64, replayed draw for draw by the reference. Labeled hypothetical. |
 | Stress tests (Lab) | Worst 1, 5 and 21-day runs in the history, plus market (× beta), sector and single-stock shocks. |
 
-## Architecture
+## Quick start
 
-```
-frontend/  React + Vite. Hand-written SVG charts, no chart library.
-   │  /api/v1/demo/*   (polls every 15 s)    /api/v1/auth, /api/v1/portfolios
-backend/   Node + Express 5, TypeScript. Accounts, sessions, portfolios; runs the engine.
-   │  stdin: CSV sections (#securities, #trades, #benchmark, #prices)   stdout: one JSON report
-engine/    C++17, no dependencies. Parsing, FIFO ledger, risk math, JSON writer.
-   PostgreSQL 17 (Docker): users, sessions, portfolios, transactions, market-data cache. Plain-SQL migrations.
-```
-
-The engine is a pure function from CSV to JSON. That keeps it testable
-without a network, and the server never builds a command line from request
-input.
-
-## Run it
-
-Needs Node 24+, Docker, `make` and a C++17 compiler (clang or g++).
+Requirements: Node 24+, Docker, `make`, a C++17 compiler and Python 3.
 
 ```bash
-npm run setup     # build the engine, install dependencies
-npm run db:up     # PostgreSQL in Docker, bound to 127.0.0.1 only
-npm start         # build the UI and serve everything on http://localhost:5055
+npm run setup          # build the engine, install dependencies
+make -C engine check   # 444 values vs the Python reference, before anything else runs
+npm run db:up          # PostgreSQL 17 in Docker, bound to 127.0.0.1 only
+npm start              # build the UI, serve everything on http://localhost:5055
+npm test               # engine, reference, type check, API tests
+npm run test:e2e       # the built UI in your installed Google Chrome
 ```
 
-The demo dashboard works without the database; accounts and portfolios need it.
-Migrations run on startup.
-
-For development with hot reload, use two terminals:
-
-```bash
-npm --prefix backend run dev      # API on :5055
-npm --prefix frontend run dev     # UI on :5173, proxies /api
-```
-
-Tests:
-
-```bash
-npm test               # engine unit tests, Python cross-check, API typecheck and integration tests
-npm run test:e2e       # builds the UI, then drives it in your installed Google Chrome
-make -C engine check   # every metric, the lab's optimality conditions and Monte Carlo vs an independent Python implementation
-```
-
-The API tests run against a real Postgres (`investedge_test`, created by the
-compose file). A security suite checks every private route for a session and
-every portfolio route against another user, rate limits, CSRF guards, error
-bodies and account deletion. The end-to-end test signs up, builds a portfolio,
-downloads its data and deletes the account in a real browser. What each layer
-proves is in [docs/testing.md](docs/testing.md).
+[start.md](start.md) is the guided version, with what to look at while it
+runs. Steps that need an API key, an image build or a server are in
+[RUNBOOK.md](RUNBOOK.md); deploying to a free Google Cloud VM is in
+[docs/07-deployment.md](docs/07-deployment.md) (the stack idles at about
+110 MB).
 
 ## Use your own data
 
@@ -133,12 +158,32 @@ fails on any unverified number, a missing figure, a trade recommendation or a
 simulation presented as a prediction (8/8 on `gemini-3.5-flash-lite`). The free
 models are sometimes overloaded; a busy first model gets one retry on a second.
 
-## Deploy
+## Repository layout
 
-[docs/deployment.md](docs/deployment.md) walks through running it on a free
-Google Cloud e2-micro VM: one `docker compose -f compose.prod.yml up -d --build`
-starts Postgres, the app and Caddy (automatic HTTPS). The whole stack idles at
-about 110 MB of RAM.
+```text
+engine/      C++17 engine: ledger, risk, lab, JSON writer; unit tests, Python reference, shape check
+backend/     Node + Express 5 API (TypeScript): auth, portfolios, transactions, snapshots, alerts, PDF
+  db/        forward-only SQL migrations
+  tests/     API integration and security tests against a real Postgres
+  e2e/       browser tests (playwright-core, system Chrome)
+  scripts/   Ask evaluation, demo datasets, walkthrough recorder
+frontend/    React 18 + Vite UI, hand-written SVG charts, light and dark themes
+deploy/      Caddyfile, nightly backup script
+docs/        numbered design record: 00-charter … 11-implementation-notes (index: docs/README.md)
+```
+
+## Design decisions
+
+- **The engine is a pure function, called as a process.** CSV in, JSON out,
+  no I/O of its own: testable without a network, reproducible from a stored
+  input, and a crash costs one request, not the server.
+- **A second implementation, not more unit tests.** The Python reference is
+  written from the definitions document, not from the C++, and the optimizer
+  is checked for optimality rather than compared output to output.
+- **The AI explains; it never computes.** One request per question with a fact
+  sheet built from engine output, and every number in the answer is checked.
+- **The PDF is the Report view, printed.** Headless Chrome on the server or the
+  browser's print dialog: one layout, so the PDF can't drift from the screen.
 
 ## Limitations
 
@@ -150,24 +195,23 @@ about 110 MB of RAM.
 - Ask InvestEdge's number check catches figures that aren't in the engine output, not a wrong explanation built from the right figures.
 - Not investment advice. Built for learning portfolio math and full-stack design.
 
-The full risk register is in [docs/risks.md](docs/risks.md).
+Full register, with claim hygiene: [docs/09-risks.md](docs/09-risks.md).
 
-## Documentation
+## Docs
 
-Start at the [docs index](docs/README.md). The main documents:
+Start with [start.md](start.md) to run it locally, and [RUNBOOK.md](RUNBOOK.md)
+for the steps that need keys or a server. The design record is in
+[`docs/`](docs/README.md), with a reading order:
 
-| Doc | What it settles |
-|---|---|
-| [Charter](docs/charter.md) | The problem, scope, non-goals and success criteria |
-| [Architecture](docs/architecture.md) | Components, how an analysis runs, design decisions |
-| [Engine contract](docs/engine-contract.md) | Engine input and output, and the definition of every metric |
-| [API specification](docs/api-specification.md) | Routes, errors and rate limits |
-| [Database schema](docs/database-schema.md) | Tables, constraints and indexes |
-| [Security](docs/security.md) | Threats, controls and the tests that check them |
-| [Testing and validation](docs/testing.md) | Test layers, the Python reference and CI |
-| [Deployment](docs/deployment.md) | Running it on a free Google Cloud VM |
-| [Plan](docs/plan.md) | Phases and status |
-| [Risks and limitations](docs/risks.md) | What could mislead or fail, and what limits it |
+- [Charter](docs/00-charter.md): scope, non-goals, success criteria and which are met
+- [Engine contract](docs/02-engine-contract.md): every metric's definition
+- [Security](docs/05-security.md): each threat, its control and the test that checks it
+- [Evaluation](docs/06-evaluation.md): every number above, with its command and date
+- [Risks](docs/09-risks.md): claim hygiene and "how do you know the numbers are right?"
+- [Implementation notes](docs/11-implementation-notes.md): where the code departs from the plan
+
+Planning document: [PLAN.md](PLAN.md). Walkthrough with screenshots:
+[docs/walkthrough.md](docs/walkthrough.md).
 
 ## License
 

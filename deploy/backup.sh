@@ -3,7 +3,7 @@
 #   15 3 * * * /home/YOU/InvestEdge/deploy/backup.sh
 # It writes its own log to backups/backup.log (cron can't redirect into a folder that doesn't exist yet).
 # These copies live on the same disk as the database: they protect against mistakes,
-# not against losing the VM. Download one now and then (see docs/deployment.md).
+# not against losing the VM. Download one now and then (see docs/07-deployment.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p backups

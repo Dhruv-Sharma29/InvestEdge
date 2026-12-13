@@ -27,7 +27,7 @@ Rules:
 
 const pct = (v: unknown) => (typeof v === 'number' ? Math.round(v * 10_000) / 100 : null)
 const amt = (v: unknown) => (typeof v === 'number' ? Math.round(v * 100) / 100 : null)
-type R = Record<string, any> // engine JSON, documented in engine-contract.md
+type R = Record<string, any> // engine JSON, documented in docs/02-engine-contract.md
 
 /** The engine output reduced to what a question can need, with units in the names. */
 export function factSheet(r: R) {

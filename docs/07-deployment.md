@@ -1,4 +1,4 @@
-# Deploying on Google Cloud (free e2-micro)
+# 07 — Deployment on Google Cloud (free e2-micro)
 
 One small VM runs everything with Docker Compose: PostgreSQL, the app (engine,
 API and UI in one image) and Caddy, which serves HTTPS with a free Let's

@@ -1,17 +1,30 @@
-# Architecture
+# 01 — Architecture
 
 A modular monolith: one Node process serves the API and the built React UI,
 runs a C++ engine as a child process for every analysis, and keeps its state
 in PostgreSQL. Node decides who can see what and gathers the data. The engine
 is the only place numbers are computed.
 
-```
-browser ──▶ Node + Express 5 (TypeScript) ──spawn──▶ C++17 engine
-  React UI        │  accounts, sessions, ownership,       stdin: CSV sections
-  (static, same   │  ledger, prices, FX, alerts            stdout: one JSON report
-  origin)         ▼
-             PostgreSQL 17 ◀── Twelve Data (daily closes), NewsAPI (headlines),
-                                Gemini (Ask InvestEdge), all optional
+```mermaid
+flowchart LR
+    UI[React UI<br/>served by the API] -->|JSON, session cookie| API
+    subgraph API[Node + Express 5]
+        direction TB
+        AUTH[Sessions, CSRF guard,<br/>rate limits] --> OWN[Ownership check<br/>user_id in every query]
+        OWN --> BUILD[analyze: ledger + prices + FX<br/>to CSV sections]
+        ALERT[Alert timer] --> BUILD
+        PDF[pdf.ts: headless Chrome<br/>prints the Report view] --> UI
+    end
+    BUILD -->|stdin| ENG[C++17 engine<br/>pure function]
+    ENG -->|stdout: one JSON report| API
+    API <--> PG[(PostgreSQL 17<br/>users, ledger, price cache,<br/>snapshots, alerts)]
+    API -. optional .-> TD[Twelve Data<br/>daily closes]
+    API -. optional .-> NEWS[NewsAPI]
+    API -. optional .-> GEM[Gemini<br/>Ask InvestEdge]
+    FIX[Frozen fixture] --> ENG
+    FIX --> REF[Python reference<br/>reference_check.py]
+    ENG --> CMP{444 values<br/>to 1e-9}
+    REF --> CMP
 ```
 
 ## Components
@@ -21,10 +34,10 @@ browser ──▶ Node + Express 5 (TypeScript) ──spawn──▶ C++17 engin
 | Engine | `engine/src/` | Parses CSV sections, replays the ledger (`ledger.cpp`), computes risk (`risk.cpp`) and the lab (`lab.cpp`), writes JSON (`report.cpp`). No dependencies, and no network, file or clock access. |
 | API | `backend/src/` | Express app (`app.ts`), error and validation helpers (`http.ts`), engine runner (`engine.ts`), input builder (`analytics.ts`), market data and news (`market.ts`), Ask InvestEdge (`ask.ts`), migrations (`db.ts`). |
 | Routes | `backend/src/modules/` | `auth`, `portfolios`, `transactions`, `snapshots`, `alerts`, `market`, `demo`. Each router validates its own input. |
-| Database | `backend/db/migrations/` | Five forward-only SQL files: users and sessions, transactions, market cache, snapshots, alerts. See [database-schema.md](database-schema.md). |
+| Database | `backend/db/migrations/` | Five forward-only SQL files: users and sessions, transactions, market cache, snapshots, alerts. See [04](04-database-schema.md). |
 | PDF | `backend/src/pdf.ts` | Renders the Report view to PDF in headless Chrome (`playwright-core`), as the requesting user. |
 | UI | `frontend/src/` | React 18 and Vite. `App.jsx` holds the shell and portfolio views, `charts.jsx` hand-written SVG charts (no chart library), `lab.jsx`, `ask.jsx`, `alerts.jsx`, `report.jsx`, `account.jsx`, and `theme.js` for the light and dark themes. |
-| Deployment | `Dockerfile`, `compose.prod.yml`, `deploy/` | One image with the engine, API and UI; Compose adds Postgres and Caddy. See [deployment.md](deployment.md). |
+| Deployment | `Dockerfile`, `compose.prod.yml`, `deploy/` | One image with the engine, API and UI; Compose adds Postgres and Caddy. See [07](07-deployment.md). |
 
 ## How an analysis runs
 
@@ -45,7 +58,7 @@ through the same path, in `analyze()` in `backend/src/analytics.ts`:
    Cost basis uses the rate on the trade date, and unrealized gains include
    currency moves.
 5. **Input.** The book becomes the CSV sections of
-   [engine-contract.md](engine-contract.md#input), starting with
+   [02](02-engine-contract.md#input), starting with
    `#contract 1.1`.
 6. **Engine.** `runEngine()` spawns the fixed binary with no arguments and a
    10-second timeout, writes the input to stdin and parses stdout. A non-zero
@@ -65,7 +78,7 @@ In order, for every `/api` request:
 1. A request id, returned as `X-Request-Id` and written to one JSON log line
    when the response finishes.
 2. The CSRF guard: a write must be JSON, and must come from the same host when
-   the browser sends `Origin` ([security.md](security.md#csrf)).
+   the browser sends `Origin` ([05](05-security.md#csrf)).
 3. A 1 MB JSON body limit.
 4. The `/api/v1` routers. A private router first resolves the session cookie
    to a user.
@@ -167,13 +180,5 @@ palette was chosen and validated on its own against the dark surface, since
 colors that separate well on white don't necessarily separate on navy. Print
 always uses the light tokens, so a PDF made from a dark screen is still light.
 
-## Changes made along the way
-
-| Change | Why |
-|---|---|
-| Rolling volatility moved from a running sum of squares to Welford's update | A unit test caught the sum-of-squares version losing precision |
-| The engine input stayed CSV sections instead of moving to JSON in Phase 4 | Decision 2 |
-| Ask InvestEdge sends one request with a fact sheet instead of running a tool loop | Decision 4 |
-| A body over 1 MB returned 500; it now returns 413 | Found by the security suite (`security.test.ts`) |
-| The report PDF moved from print-only to a server route as well | One click instead of a print dialog; decision 7 |
-| Tailwind, TanStack Query, CMake and GoogleTest were not adopted | An open decision in [plan.md](plan.md#open-decisions): migrate each only where it pays off |
+Where the build departed from the plan, and the bugs the checks found, are in
+[11](11-implementation-notes.md).

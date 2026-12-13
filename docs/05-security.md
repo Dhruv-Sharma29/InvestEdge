@@ -1,10 +1,10 @@
-# Security
+# 05 — Security
 
 What InvestEdge protects, against whom, and the control for each threat. Each
 row names the test that would fail if the control broke. The API-level details
 (status codes, rate limit numbers) are in
-[api-specification.md](api-specification.md#conventions); the server
-hardening is in [deployment.md](deployment.md).
+[03](03-api-specification.md#conventions); the server
+hardening is in [07](07-deployment.md).
 
 ## What is worth protecting
 
@@ -95,6 +95,6 @@ No email address, password or user id is ever sent to a third party.
   new account.
 - **No second factor.**
 - **Backups stay on the VM.** Copying them elsewhere is the owner's step
-  ([deployment.md](deployment.md)); losing the VM loses the backups.
+  ([07](07-deployment.md)); losing the VM loses the backups.
 - **The CSP is enforced only behind Caddy.** Running the app container
   directly on the internet would drop it.

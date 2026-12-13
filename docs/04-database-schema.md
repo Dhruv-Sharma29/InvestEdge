@@ -1,4 +1,4 @@
-# Database schema
+# 04 — Database schema
 
 PostgreSQL 17. Migrations are plain SQL files in
 [backend/db/migrations](../backend/db/migrations), applied in filename order
