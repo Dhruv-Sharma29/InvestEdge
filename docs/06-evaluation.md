@@ -14,6 +14,7 @@ command's output, the output wins.
 | Are small cases right by hand? | `make -C engine test` | 19/19 | 2026-12-13 |
 | Does the API keep data, ownership and money rules? | `npm --prefix backend test` against real Postgres | 104/104 in 12 files | 2026-12-13 |
 | Does the product work in a real browser? | `npm run test:e2e` in Google Chrome | 9/9 | 2026-12-13 |
+| Does the backup script copy each dump off the VM, and say when it can't? | `deploy/backup.test.sh` with stub `docker` and `gcloud` | 4 cases pass, and fails with the upload failure exit removed; a real bucket not yet tried **[verify]** | 2026-12-13 |
 | Does Ask InvestEdge stay inside the engine's numbers? | `npm --prefix backend run eval:ask` against the real model | 8/8 on `gemini-3.5-flash-lite` | 2026-12-08 |
 | Does all of it pass on a clean machine? | GitHub Actions on every push | Both jobs green on `ab7d1ef` (build 56 s, image 1 min 11 s) | 2026-12-13 |
 
@@ -27,10 +28,11 @@ command's output, the output wins.
 | API integration | `npm --prefix backend test` | 104 tests in 12 files against a real Postgres (`investedge_test`), run one file at a time |
 | Type check | `npm --prefix backend run typecheck` | `tsc` over the backend (Node runs the TypeScript directly, so this is the only compile step) |
 | Browser | `npm run test:e2e` | 9 tests: the built UI driven in installed Google Chrome by `playwright-core` |
+| Backup script | `deploy/backup.test.sh` | `backup.sh` against stub `docker` and `gcloud`: a local dump, the upload to the bucket, a failed upload (exit 1, local copy kept), a malformed bucket refused |
 | Ask InvestEdge evaluation | `npm --prefix backend run eval:ask` | 8 fixed questions to the real model; needs `GEMINI_API_KEY`, so it is not in CI |
 
-`npm test` at the root runs the engine tests, the reference check, the type
-check and the API tests. Everything except the Ask evaluation runs with no API
+`npm test` at the root runs the engine tests, the reference check, the backup
+script test, the type check and the API tests. Everything except the Ask evaluation runs with no API
 keys, against the simulated market.
 
 ## Why a second implementation

@@ -21,6 +21,7 @@ jobs:
         with: { node-version: 24 }
       - run: make -C engine test
       - run: make -C engine check
+      - run: deploy/backup.test.sh # backup.sh against stub docker and gcloud
       - run: make -C engine
       - run: npm --prefix frontend ci && npm --prefix frontend run build
       - run: npm --prefix backend ci

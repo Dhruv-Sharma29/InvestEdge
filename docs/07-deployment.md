@@ -129,16 +129,73 @@ crontab -e
 ```
 
 ```
-# Nightly database backup at 03:15 UTC, kept for 14 days
-15 3 * * * $HOME/InvestEdge/deploy/backup.sh   # logs to backups/backup.log
+# Nightly database backup at 03:15 UTC: 14 days on the VM, and a copy in the bucket (step 6)
+15 3 * * * BACKUP_BUCKET=gs://YOUR-BUCKET $HOME/InvestEdge/deploy/backup.sh   # logs to backups/backup.log
 # Keep DuckDNS pointed at this VM (replace NAME and TOKEN; keep the token private)
 */5 * * * * curl -fsS "https://www.duckdns.org/update?domains=NAME&token=TOKEN&ip=" > /dev/null
 ```
 
-The backups sit on the same disk as the database, so they cover mistakes, not
-losing the VM. Copy one to your computer now and then:
+Leave out `BACKUP_BUCKET=…` until step 6 is done; the dumps then stay only on
+the VM's disk, which covers mistakes but not losing the VM.
+
+## 6. Backups off the VM
+
+Each dump is also copied to a Cloud Storage bucket, so a lost VM or disk
+doesn't take the backups with it. The VM's own service account does the
+copying, so no key file sits on the server. Cloud Storage's free tier, when
+this was written, was 5 GB-months of Standard storage in `us-west1`,
+`us-central1` or `us-east1`; a gzipped dump of this app is far smaller.
+
+From your computer (pick a globally unique bucket name):
 
 ```bash
+gcloud storage buckets create gs://investedge-backups-yourname --location=us-central1 --default-storage-class=STANDARD --uniform-bucket-level-access --public-access-prevention
+```
+
+Delete copies after 30 days, so the bucket can't grow past the free tier:
+
+```bash
+printf '{"rule":[{"action":{"type":"Delete"},"condition":{"age":30}}]}' > lifecycle.json
+gcloud storage buckets update gs://investedge-backups-yourname --lifecycle-file=lifecycle.json
+```
+
+Let the VM write to Cloud Storage. Its access scopes can only change while it
+is stopped, and stopping it can change its external IP (the DuckDNS job puts
+the name right within 5 minutes):
+
+```bash
+gcloud compute instances stop investedge --zone=us-central1-a
+gcloud compute instances set-service-account investedge --zone=us-central1-a --scopes=default,storage-rw
+gcloud compute instances start investedge --zone=us-central1-a
+```
+
+Scopes only open the door; the account also needs permission on the bucket.
+Grant it the narrowest role that can add files, which can't overwrite or delete
+them, so a compromised VM can't destroy the copies already taken:
+
+```bash
+gcloud storage buckets add-iam-policy-binding gs://investedge-backups-yourname --member="serviceAccount:$(gcloud compute instances describe investedge --zone=us-central1-a --format='value(serviceAccounts[0].email)')" --role=roles/storage.objectCreator
+```
+
+Then add `BACKUP_BUCKET=gs://investedge-backups-yourname` to the cron line in
+step 5 and run the script once by hand on the VM:
+
+```bash
+BACKUP_BUCKET=gs://investedge-backups-yourname ~/InvestEdge/deploy/backup.sh; tail -n 2 ~/InvestEdge/backups/backup.log
+gcloud storage ls gs://investedge-backups-yourname
+```
+
+The log ends with `uploaded …` on success. A failed upload logs `upload FAILED`
+and keeps the local copy. `deploy/backup.test.sh` (run in CI) checks all of
+this against stub `docker` and `gcloud` commands; the real bucket is checked
+only by the commands above. These Cloud Storage commands follow Google's
+documentation but have not been run against a real bucket from this repo
+**[verify]**.
+
+To fetch a copy to your computer, from the bucket or from the VM:
+
+```bash
+gcloud storage cp gs://investedge-backups-yourname/investedge-YYYYMMDD-HHMMSS.sql.gz .
 gcloud compute scp investedge:~/InvestEdge/backups/investedge-YYYYMMDD-HHMMSS.sql.gz . --zone=us-central1-a
 ```
 
