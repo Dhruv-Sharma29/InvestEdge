@@ -14,6 +14,7 @@ file, and never edit one that has already run.
 | id | BIGINT identity | primary key |
 | email | CITEXT, unique | case-insensitive, so `Ada@x.com` and `ada@x.com` are the same account |
 | password_hash | TEXT | `scrypt$N$r$p$salt$hash` (N=16384, r=8, p=1, 64-byte key); the parameters are stored so they can be raised later |
+| email_verified_at | TIMESTAMPTZ | null until the email is confirmed, by its link or by a password reset (`008_email_tokens.sql`) |
 | created_at | TIMESTAMPTZ | |
 
 ## sessions
@@ -26,6 +27,21 @@ file, and never edit one that has already run.
 | expires_at | TIMESTAMPTZ | 7 days after login. Expired rows are ignored and deleted at the next login. |
 
 Index: `sessions (user_id)`.
+
+## email_tokens
+
+One-time links for email confirmation and password reset (`008_email_tokens.sql`).
+
+| Column | Type | Notes |
+|---|---|---|
+| token_hash | BYTEA | primary key; SHA-256 of the token, which exists only in the email |
+| user_id | BIGINT → users | `ON DELETE CASCADE` |
+| purpose | TEXT | `verify` (48 hours) or `reset` (1 hour) |
+| created_at, expires_at | TIMESTAMPTZ | |
+
+Using a link deletes its row in the same statement that checks it, so it works
+once even under concurrent requests. Issuing a link deletes the user's earlier
+link for the same purpose, and expired rows of anyone.
 
 ## portfolios
 

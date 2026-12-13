@@ -103,6 +103,16 @@ Data key is optional; without it the app uses simulated prices and says so.
 NewsAPI's free plan only answers requests from localhost, so news stays empty
 in production even with a key.
 
+**Email (optional).** The email-confirmation and password-reset links need an
+SMTP server. Set `SMTP_URL` and `MAIL_FROM` in `.env`; the links point at
+`https://DOMAIN`, which `compose.prod.yml` passes as `APP_URL`. Any provider
+works. With a personal Gmail account: turn on 2-Step Verification, create an
+app password under **Google Account → Security → App passwords**, and set
+`SMTP_URL=smtps://you%40gmail.com:APPPASSWORD@smtp.gmail.com:465` (the `@` in the
+address written as `%40`) and `MAIL_FROM=InvestEdge <you@gmail.com>`. Without
+`SMTP_URL` the app still runs: "Forgot your password?" answers that email isn't
+set up, and `/api/v1/health` shows `"mail": "off"`.
+
 ```bash
 docker compose -f compose.prod.yml up -d --build
 ```

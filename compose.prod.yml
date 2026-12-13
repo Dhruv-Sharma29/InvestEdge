@@ -33,6 +33,9 @@ services:
       TWELVEDATA_API_KEY: ${TWELVEDATA_API_KEY:-}
       NEWSAPI_KEY: ${NEWSAPI_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      APP_URL: https://${DOMAIN} # email links point here, never at a request's Host header
       NODE_OPTIONS: --max-old-space-size=192
     mem_limit: 512m # Node ~110 MB, plus ~160 MB while Chromium renders a report PDF
     logging: &logs # rotate, so request logs can't fill the 30 GB disk

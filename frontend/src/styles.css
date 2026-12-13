@@ -264,6 +264,7 @@ input[aria-invalid='true'] { border-color: var(--down); }
 .field label { font-size: 12px; color: var(--ink-2); }
 .field-error { color: var(--down); font-size: 12px; }
 .ok-msg { color: var(--up); margin-bottom: 8px; }
+.notice { padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--warn-line); color: var(--ink); background: var(--warn-bg); }
 .tx-form { padding: 4px 0 18px; margin-bottom: 8px; border-bottom: 1px solid var(--rule-soft); }
 .inline-form { display: flex; gap: 8px; align-items: center; }
 .inline-form input { max-width: 360px; }
@@ -359,3 +360,5 @@ td.wrap { white-space: normal; }
   .report thead { display: table-header-group; }
   tbody tr:hover { background: none; }
 }
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.link-btn:hover { color: var(--accent-hover); }

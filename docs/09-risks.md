@@ -170,7 +170,7 @@ its number, so a reader can disagree with it (R1).
 - Long-only lab; the frontier's best Sharpe point is the best of 15, not the
   exact tangency portfolio.
 - No commas inside CSV fields in the engine input.
-- No email verification, password reset or second factor
+- No second factor at sign-in
   ([05](05-security.md#known-gaps)).
 - Not investment advice. Built for learning portfolio math and full-stack
   design.

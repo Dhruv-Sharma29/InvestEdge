@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test'
 import { chromium } from 'playwright-core'
 import type { Browser, Page } from 'playwright-core'
 import { base, pool, PASSWORD } from '../tests/helpers.ts'
+import { outbox } from '../src/mail.ts'
 
 const EMAIL = 'e2e@example.com'
 let browser: Browser
@@ -174,6 +175,48 @@ test('download all data, then delete the account from the UI', async () => {
 
   await page.goto(`${base()}/#/p/${pid}/overview`)
   await h1('Sign in')
+})
+
+test('confirm the email from its link, then reset a forgotten password from another', async () => {
+  const email = 'e2e.reset@example.com'
+  const context = await browser.newContext()
+  const p = await context.newPage()
+  p.setDefaultTimeout(10_000)
+  p.on('pageerror', (e) => errors.push(e.message))
+  const heading = (name: string) => p.getByRole('heading', { level: 1, name, exact: true }).waitFor()
+  const token = async (subject: RegExp) => {
+    for (let i = 0; i < 50 && !outbox.some((m) => m.to === email && subject.test(m.subject)); i++) await p.waitForTimeout(20)
+    return outbox.findLast((m) => m.to === email && subject.test(m.subject))!.text.match(/token=([\w-]+)/)![1]
+  }
+
+  await p.goto(`${base()}/#/register`)
+  await p.getByLabel('Email').fill(email)
+  await p.getByLabel('Password').fill(PASSWORD)
+  await p.getByRole('button', { name: 'Create account' }).click()
+  await heading('Portfolios')
+  const banner = p.getByText(`Confirm your email: open the link we sent to ${email}.`)
+  await banner.waitFor()
+
+  await p.goto(`${base()}/#/verify?token=${await token(/Confirm/)}`)
+  await p.getByRole('button', { name: 'Confirm my email' }).click()
+  await p.getByText('Your email is confirmed.').waitFor()
+  assert.equal(await banner.count(), 0)
+
+  await p.getByRole('button', { name: 'Sign out' }).click()
+  await heading('Overview')
+  await p.goto(`${base()}/#/login`)
+  await p.getByRole('link', { name: 'Forgot your password?' }).click()
+  await heading('Reset password')
+  await p.getByLabel('Email').fill(email)
+  await p.getByRole('button', { name: 'Email me a link' }).click()
+  await p.getByText(`If an account uses ${email}, we sent it a link.`).waitFor()
+
+  await p.goto(`${base()}/#/reset?token=${await token(/Reset/)}`)
+  await heading('Choose a new password')
+  await p.getByLabel('New password').fill('a brand new passphrase')
+  await p.getByRole('button', { name: 'Set password and sign in' }).click()
+  await heading('Portfolios')
+  await context.close()
 })
 
 test('no uncaught errors in the page', () => {

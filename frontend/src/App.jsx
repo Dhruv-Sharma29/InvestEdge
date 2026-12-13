@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AccountCard, AuthPage, PortfoliosPage, TransactionsView, SnapshotsView } from './account.jsx'
+import { AccountCard, AuthPage, ForgotPage, PortfoliosPage, ResetPage, TransactionsView, SnapshotsView, VerifyBanner, VerifyPage } from './account.jsx'
 import { C, Legend, LineChart, PairedBars, SegmentedBar, SLOTS, Sparkline } from './charts.jsx'
 import * as f from './format.js'
 import { Ask } from './ask.jsx'
@@ -12,17 +12,18 @@ import { savedTheme, setTheme } from './theme.js'
 const BASE_VIEWS = [['overview', 'Overview'], ['holdings', 'Holdings'], ['activity', 'Activity'], ['risk', 'Risk'], ['lab', 'Lab'], ['ask', 'Ask'], ['report', 'Report']]
 const DEMO_VIEWS = [...BASE_VIEWS, ['news', 'News']]
 const PORTFOLIO_VIEWS = [...BASE_VIEWS, ['news', 'News'], ['alerts', 'Alerts'], ['transactions', 'Transactions'], ['snapshots', 'Snapshots']]
-const PAGES = { login: 'Sign in', register: 'Create account', portfolios: 'Portfolios' }
+const PAGES = { login: 'Sign in', register: 'Create account', portfolios: 'Portfolios', forgot: 'Reset password', reset: 'Choose a new password', verify: 'Confirm email' }
 const RANGES = [['1M', 30], ['3M', 91], ['6M', 182], ['1Y', 365], ['All', Infinity]]
 const REFRESH_MS = 15_000
 
-// #/overview (demo), #/p/12/holdings (a portfolio), #/login, #/register, #/portfolios.
+// #/overview (demo), #/p/12/holdings (a portfolio), #/login, #/register, #/portfolios, #/forgot,
+// and #/reset?token=… and #/verify?token=… from the emails.
 // A query after the path carries view options: #/p/12/report?from=2026-01-01.
 function parseHash() {
   const [path, query] = location.hash.replace(/^#\/?/, '').split('?')
   const [a, b, c] = path.split('/')
   const from = new URLSearchParams(query).get('from')
-  if (PAGES[a]) return { page: a }
+  if (PAGES[a]) return { page: a, token: new URLSearchParams(query).get('token') ?? '' }
   if (a === 'p' && /^\d+$/.test(b ?? '')) {
     return { page: 'dash', pid: Number(b), view: PORTFOLIO_VIEWS.some(([k]) => k === c) ? c : 'overview', from }
   }
@@ -545,8 +546,14 @@ export default function App() {
           )}
         </header>
 
+        {user && user.emailVerified === false && route.page !== 'verify' && <VerifyBanner email={user.email} />}
         {(route.page === 'login' || route.page === 'register') && (
           <AuthPage mode={route.page} onAuthed={(u) => { setUser(u); location.hash = '#/portfolios' }} />
+        )}
+        {route.page === 'forgot' && <ForgotPage />}
+        {route.page === 'reset' && <ResetPage token={route.token} onAuthed={(u) => { setUser(u); location.hash = '#/portfolios' }} />}
+        {route.page === 'verify' && (
+          <VerifyPage token={route.token} onVerified={() => api('GET', '/api/v1/auth/me').then((r) => setUser(r.user), () => {})} />
         )}
         {route.page === 'portfolios' && user && (
           <>

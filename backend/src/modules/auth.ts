@@ -3,9 +3,11 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'no
 import type { ScryptOptions } from 'node:crypto'
 import { Router } from 'express'
 import type { NextFunction, Request, Response } from 'express'
+import type { PoolClient } from 'pg'
 import { dbReady, pool } from '../db.ts'
 import { Checker, HttpError, PG_UNIQUE_VIOLATION, rateLimit } from '../http.ts'
 import { log } from '../logger.ts'
+import { appUrl, mailEnabled, sendMail } from '../mail.ts'
 import { SUMMARY, summary } from './snapshots.ts'
 import { ENGINE_ORDER, TX_COLS, txJson } from './transactions.ts'
 
@@ -15,7 +17,7 @@ const COOKIE_OPTS = { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_
 const SCRYPT = { N: 16384, r: 8, p: 1 }
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-export interface SessionUser { id: number; email: string }
+export interface SessionUser { id: number; email: string; emailVerified: boolean }
 
 const scrypt = (pw: string, salt: Buffer, len: number, opts: ScryptOptions) =>
   new Promise<Buffer>((resolve, reject) => scryptCb(pw, salt, len, opts, (e, key) => (e ? reject(e) : resolve(key))))
@@ -62,12 +64,13 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   if (!token) throw new HttpError(401, 'Sign in required')
   await dbReady()
   const { rows } = await pool.query(
-    `SELECT u.id, u.email FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.email, u.email_verified_at IS NOT NULL AS verified
+     FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.expires_at > now()`,
     [sha256(token)],
   )
   if (!rows.length) throw new HttpError(401, 'Sign in required')
-  res.locals.user = { id: Number(rows[0].id), email: rows[0].email } satisfies SessionUser
+  res.locals.user = { id: Number(rows[0].id), email: rows[0].email, emailVerified: rows[0].verified } satisfies SessionUser
   next()
 }
 
@@ -85,6 +88,39 @@ function credentials(body: unknown, minPassword: number) {
   return { email, password }
 }
 
+// ---------- email links ----------
+
+type Purpose = 'verify' | 'reset'
+const LINK_HOURS: Record<Purpose, number> = { verify: 48, reset: 1 }
+const MAIL_OFF = 'Email is not set up on this server'
+
+async function sendLink(userId: number | string, email: string, purpose: Purpose) {
+  const token = randomBytes(32).toString('base64url')
+  await pool.query('DELETE FROM email_tokens WHERE expires_at < now() OR (user_id = $1 AND purpose = $2)', [userId, purpose])
+  await pool.query(
+    `INSERT INTO email_tokens (token_hash, user_id, purpose, expires_at) VALUES ($1, $2, $3, now() + make_interval(hours => $4))`,
+    [sha256(token), userId, purpose, LINK_HOURS[purpose]],
+  )
+  const link = `${appUrl()}/#/${purpose}?token=${token}`
+  await sendMail(purpose === 'verify'
+    ? { to: email, subject: 'Confirm your InvestEdge email', text: `Confirm this address for your InvestEdge account:\n\n${link}\n\nThe link works once, for ${LINK_HOURS.verify} hours. If you didn't create an account, ignore this email.` }
+    : { to: email, subject: 'Reset your InvestEdge password', text: `Choose a new password for your InvestEdge account:\n\n${link}\n\nThe link works once, for ${LINK_HOURS.reset} hour. If you didn't ask for this, ignore this email; your password is unchanged.` })
+}
+
+// In the background: the response can't wait on (or reveal) whether an email went out.
+const sendLater = (userId: number | string, email: string, purpose: Purpose) =>
+  void sendLink(userId, email, purpose).catch((e) => log('error', 'email failed', { purpose, userId, error: (e as Error).message }))
+
+/** Uses a link: deletes it and returns its user id, or null when it's unknown, used or expired. */
+async function useLink(client: Pick<PoolClient, 'query'>, token: unknown, purpose: Purpose): Promise<string | null> {
+  if (typeof token !== 'string' || !/^[\w-]{20,100}$/.test(token)) return null
+  const { rows } = await client.query(
+    'DELETE FROM email_tokens WHERE token_hash = $1 AND purpose = $2 AND expires_at > now() RETURNING user_id',
+    [sha256(token), purpose])
+  return rows[0]?.user_id ?? null
+}
+const BAD_LINK = 'This link is invalid, already used or expired. Ask for a new one.'
+
 export const authRouter = Router()
 
 authRouter.post('/register', registerLimit, async (req, res) => {
@@ -101,18 +137,19 @@ authRouter.post('/register', registerLimit, async (req, res) => {
     throw e
   }
   await startSession(res, id)
-  res.status(201).json({ user: { id: Number(id), email } })
+  if (mailEnabled()) sendLater(id, email, 'verify')
+  res.status(201).json({ user: { id: Number(id), email, emailVerified: false } })
 })
 
 authRouter.post('/login', loginLimit, async (req, res) => {
   const { email, password } = credentials(req.body, 1)
   await dbReady()
-  const { rows } = await pool.query('SELECT id, password_hash FROM users WHERE email = $1', [email])
+  const { rows } = await pool.query('SELECT id, password_hash, email_verified_at IS NOT NULL AS verified FROM users WHERE email = $1', [email])
   const ok = await verifyPassword(password, rows[0]?.password_hash ?? (await DUMMY_HASH))
   if (!rows.length || !ok) throw new HttpError(401, 'Invalid email or password')
   loginLimit.reset(req, res)
   await startSession(res, rows[0].id)
-  res.json({ user: { id: Number(rows[0].id), email } })
+  res.json({ user: { id: Number(rows[0].id), email, emailVerified: rows[0].verified } })
 })
 
 authRouter.post('/logout', async (req, res) => {
@@ -127,6 +164,73 @@ authRouter.post('/logout', async (req, res) => {
 
 authRouter.get('/me', requireAuth, (_req, res) => {
   res.json({ user: res.locals.user })
+})
+
+// A fresh verification link for the signed-in user.
+const resendLimit = rateLimit(3, 60 * 60_000, (_req, res) => String((res.locals.user as SessionUser).id))
+authRouter.post('/verify-email/send', requireAuth, resendLimit, async (_req, res) => {
+  const user = res.locals.user as SessionUser
+  if (user.emailVerified) return void res.status(204).end()
+  if (!mailEnabled()) throw new HttpError(503, MAIL_OFF)
+  await sendLink(user.id, user.email, 'verify')
+  res.status(202).json({ message: `We sent a link to ${user.email}.` })
+})
+
+// Opened from the email, maybe in another browser, so it needs no session.
+const linkLimit = rateLimit(20, 15 * 60_000)
+authRouter.post('/verify-email', linkLimit, async (req, res) => {
+  await dbReady()
+  const userId = await useLink(pool, req.body?.token, 'verify')
+  if (!userId) throw new HttpError(400, BAD_LINK)
+  await pool.query('UPDATE users SET email_verified_at = coalesce(email_verified_at, now()) WHERE id = $1', [userId])
+  res.json({ verified: true })
+})
+
+// The same answer whether or not the account exists, so this can't be used to find accounts.
+// Limited per address and per email, so it can't flood someone's inbox.
+const resetAddressLimit = rateLimit(5, 15 * 60_000)
+const resetEmailLimit = rateLimit(3, 60 * 60_000, (req) => String(req.body?.email ?? '').trim().toLowerCase())
+authRouter.post('/password-reset/request', resetAddressLimit, resetEmailLimit, async (req, res) => {
+  const c = new Checker()
+  const email = c.string(req.body, 'email', { max: 254 }).toLowerCase()
+  c.check(EMAIL.test(email), 'email', 'Enter a valid email address')
+  c.done()
+  if (!mailEnabled()) throw new HttpError(503, MAIL_OFF)
+  await dbReady()
+  const { rows } = await pool.query('SELECT id FROM users WHERE email = $1', [email])
+  if (rows.length) sendLater(rows[0].id, email, 'reset')
+  res.status(202).json({ message: `If an account uses ${email}, we sent it a link. It works for ${LINK_HOURS.reset} hour.` })
+})
+
+// Sets the new password, signs out every session (one may be the intruder's) and signs in here.
+// The link proves the inbox is the user's, so it also verifies the email.
+authRouter.post('/password-reset', linkLimit, async (req, res) => {
+  const c = new Checker()
+  const password = c.string(req.body, 'password', { min: 10, max: 200, trim: false })
+  c.done()
+  await dbReady()
+  const hash = await hashPassword(password)
+  const client = await pool.connect()
+  let user
+  try {
+    await client.query('BEGIN')
+    const userId = await useLink(client, req.body?.token, 'reset')
+    if (!userId) throw new HttpError(400, BAD_LINK)
+    user = (await client.query(
+      `UPDATE users SET password_hash = $2, email_verified_at = coalesce(email_verified_at, now()) WHERE id = $1 RETURNING id, email`,
+      [userId, hash])).rows[0]
+    await client.query('DELETE FROM sessions WHERE user_id = $1', [userId])
+    await client.query('DELETE FROM email_tokens WHERE user_id = $1 AND purpose = $2', [userId, 'reset'])
+    await client.query('COMMIT')
+  } catch (e) {
+    await client.query('ROLLBACK')
+    throw e
+  } finally {
+    client.release()
+  }
+  log('info', 'password reset', { requestId: res.locals.requestId, userId: Number(user.id) })
+  await startSession(res, user.id)
+  res.json({ user: { id: Number(user.id), email: user.email, emailVerified: true } })
 })
 
 // Everything stored for this account, as one JSON file: portfolios, their transactions, and saved

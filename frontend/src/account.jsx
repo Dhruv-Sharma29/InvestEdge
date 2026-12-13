@@ -42,12 +42,115 @@ export function AuthPage({ mode, onAuthed }) {
           </Field>
           {err && !Object.keys(err.details ?? {}).length && <p className="field-error" role="alert">{err.message}</p>}
           <button className="btn primary" disabled={busy}>{busy ? 'Please wait…' : register ? 'Create account' : 'Sign in'}</button>
+          {!register && <p className="muted small"><a className="link" href="#/forgot">Forgot your password?</a></p>}
           <p className="muted small">
             {register ? <>Already have an account? <a className="link" href="#/login">Sign in</a></>
               : <>New here? <a className="link" href="#/register">Create an account</a> or <a className="link" href="#/overview">browse the demo</a></>}
           </p>
         </form>
       </Card>
+    </div>
+  )
+}
+
+// ---------- email links: forgot password, reset, confirm email ----------
+
+// One form posting to one endpoint, for the three pages a link from an email leads to.
+function useSubmit(run) {
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(null)
+  const submit = async (e) => {
+    e.preventDefault()
+    setBusy(true)
+    setErr(null)
+    try { setDone(await run()) } catch (e2) { setErr(e2) } finally { setBusy(false) }
+  }
+  return { err, busy, done, submit }
+}
+const FormError = ({ err }) => err && !Object.keys(err.details ?? {}).length && <p className="field-error" role="alert">{err.message}</p>
+
+export function ForgotPage() {
+  const [email, setEmail] = useState('')
+  const id = useId()
+  const { err, busy, done, submit } = useSubmit(() => api('POST', '/api/v1/auth/password-reset/request', { email }))
+  return (
+    <div className="auth">
+      <Card title="Reset your password">
+        {done ? <p className="ok-msg" role="status">{done.message}</p> : (
+          <form className="form" onSubmit={submit} noValidate>
+            <p className="muted small">We'll email you a link to choose a new password.</p>
+            <Field id={`${id}-email`} label="Email" error={err?.details?.email}>
+              <input id={`${id}-email`} type="email" autoComplete="email" required value={email}
+                aria-invalid={!!err?.details?.email} onChange={(e) => setEmail(e.target.value)} />
+            </Field>
+            <FormError err={err} />
+            <button className="btn primary" disabled={busy}>{busy ? 'Please wait…' : 'Email me a link'}</button>
+          </form>
+        )}
+        <p className="muted small"><a className="link" href="#/login">Back to sign in</a></p>
+      </Card>
+    </div>
+  )
+}
+
+export function ResetPage({ token, onAuthed }) {
+  const [password, setPassword] = useState('')
+  const id = useId()
+  const { err, busy, submit } = useSubmit(async () => {
+    const { user } = await api('POST', '/api/v1/auth/password-reset', { token, password })
+    onAuthed(user)
+  })
+  return (
+    <div className="auth">
+      <Card title="Choose a new password">
+        <form className="form" onSubmit={submit} noValidate>
+          <Field id={`${id}-pw`} label="New password" error={err?.details?.password}
+            hint="At least 10 characters. This signs you out everywhere else.">
+            <input id={`${id}-pw`} type="password" autoComplete="new-password" required minLength={10} value={password}
+              aria-invalid={!!err?.details?.password} onChange={(e) => setPassword(e.target.value)} />
+          </Field>
+          <FormError err={err} />
+          <button className="btn primary" disabled={busy}>{busy ? 'Please wait…' : 'Set password and sign in'}</button>
+          {err && !err.details?.password && <p className="muted small"><a className="link" href="#/forgot">Ask for a new link</a></p>}
+        </form>
+      </Card>
+    </div>
+  )
+}
+
+// A button, not an automatic request: mail scanners that open links can't confirm on the user's behalf.
+export function VerifyPage({ token, onVerified }) {
+  const { err, busy, done, submit } = useSubmit(async () => {
+    await api('POST', '/api/v1/auth/verify-email', { token })
+    onVerified()
+    return true
+  })
+  return (
+    <div className="auth">
+      <Card title="Confirm your email">
+        {done ? (
+          <p className="ok-msg" role="status">Your email is confirmed. <a className="link" href="#/portfolios">Go to your portfolios</a></p>
+        ) : (
+          <form className="form" onSubmit={submit}>
+            <FormError err={err} />
+            <button className="btn primary" disabled={busy}>{busy ? 'Please wait…' : 'Confirm my email'}</button>
+          </form>
+        )}
+      </Card>
+    </div>
+  )
+}
+
+export function VerifyBanner({ email }) {
+  const [msg, setMsg] = useState(null)
+  const send = async () => {
+    try { setMsg((await api('POST', '/api/v1/auth/verify-email/send')).message) } catch (e) { setMsg(e.message) }
+  }
+  return (
+    <div className="notice" role="status">
+      Confirm your email: open the link we sent to {email}.{' '}
+      {msg ?? <button className="link-btn" onClick={send}>Send it again</button>}
     </div>
   )
 }

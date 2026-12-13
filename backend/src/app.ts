@@ -11,6 +11,7 @@ import { authRouter } from './modules/auth.ts'
 import { demoRouter } from './modules/demo.ts'
 import { marketRouter } from './modules/market.ts'
 import { askEnabled, askModel } from './ask.ts'
+import { mailEnabled } from './mail.ts'
 import { creditsLeft, marketStatus, provider } from './market.ts'
 import { portfoliosRouter } from './modules/portfolios.ts'
 
@@ -70,11 +71,12 @@ export function createApp() {
     try { await dbReady(); await pool.query('SELECT 1') } catch { database = 'unavailable' }
     const market = { provider: provider().name, creditsLeftThisMinute: creditsLeft(), ...marketStatus }
     const ask = { provider: askEnabled() ? 'gemini' : 'off', model: askModel() }
+    const mail = !mailEnabled() ? 'off' : process.env.SMTP_URL ? 'smtp' : 'log'
     const engine = existsSync(ENGINE)
     const ok = engine && database === 'ok'
     // 503 when the app can't serve analytics, so an uptime monitor pointed here alerts.
     res.status(ok ? 200 : 503).json({
-      ok, engine, database, market, ask,
+      ok, engine, database, market, ask, mail,
       uptimeSeconds: Math.round(process.uptime()), memoryMb: Math.round(process.memoryUsage.rss() / 2 ** 20), ...counts,
     })
   })

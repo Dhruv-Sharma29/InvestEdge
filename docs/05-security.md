@@ -40,6 +40,11 @@ hardening is in [07](07-deployment.md).
 | Prompt injection through Ask InvestEdge | The model sees only a fact sheet for a portfolio the caller owns and is told to treat the fact sheet and the question as data; it has no tools and no database access, so an injected instruction can at most change the wording of one answer | `ask.test.ts`: one request with this portfolio's facts only |
 | An invented number in an answer | Every number in an answer is checked against the fact sheet and flagged if missing | `ask.test.ts`, `npm --prefix backend run eval:ask` |
 | An unattended signed-in browser deletes the account | Deletion asks for the password again and is rate limited | `security.test.ts` |
+| Taking over an account through password reset | A reset link is 32 random bytes, stored only as a SHA-256, used once, valid for 1 hour; asking again replaces the earlier link. A completed reset signs out every session, so an intruder's session ends too | `email.test.ts`: one use, expiry, replacement, old session gone (and fails with the sign-out removed) |
+| A forged `Host` header poisoning the link | Links are built from `APP_URL` (in production `https://DOMAIN`), never from the request; without `APP_URL` mail is off | Code review (`mail.ts`) |
+| Finding which emails have accounts through reset | The same 202 answer for any well-formed email, and the email is sent in the background, so the response time doesn't depend on whether it went out | `email.test.ts`: same message, no email for an unknown address |
+| Flooding someone's inbox with reset emails | 3 requests an hour per email and 5 per 15 minutes per address; resending a confirmation 3 an hour per account | `email.test.ts`: the fourth request is 429 |
+| A mail scanner confirming an email by opening the link | The confirmation page asks for a click; opening the link sends nothing | e2e: the confirm flow |
 | Keys leaking into git | Keys live only in `backend/.env`, which is git-ignored; history was checked clean in Phase 0 | `.gitignore` |
 
 ## CSRF
@@ -79,8 +84,10 @@ on `localhost:5055` runs without them.
 | Twelve Data | Ticker symbols and date ranges | Only with `TWELVEDATA_API_KEY` set |
 | NewsAPI | The names of a portfolio's holdings | Only with `NEWSAPI_KEY` set |
 | Gemini | The fact sheet for one portfolio and the question | Only with `GEMINI_API_KEY` set, one request per question. On the free tier Google may use this data to improve its products, and the Ask page says so |
+| The SMTP provider | The user's email address and the confirmation or reset email, link included | Only with `SMTP_URL` set, when someone signs up, asks to resend a confirmation or asks for a reset |
 
-No email address, password or user id is ever sent to a third party.
+No password or user id is ever sent to a third party. Email addresses go only
+to the SMTP provider, to deliver the account's own emails.
 
 ## Known gaps
 
@@ -91,10 +98,12 @@ No email address, password or user id is ever sent to a third party.
 
 - **Rate limits reset on restart** and are per process. A determined client
   gets a fresh window after every deploy.
-- **No email verification or password reset.** A forgotten password means a
-  new account.
+- **Email confirmation gates nothing.** An unconfirmed account works fully and
+  sees a banner. A reset still goes to whatever address the account was
+  created with, so a mistyped address means that reset can't reach its owner.
 - **No second factor.**
-- **Backups stay on the VM.** Copying them elsewhere is the owner's step
-  ([07](07-deployment.md)); losing the VM loses the backups.
+- **Backups leave the VM only once the bucket is set up** ([07](07-deployment.md#6-backups-off-the-vm)).
+  Until then, losing the VM loses the backups. The bucket steps are written but
+  not yet run against a real bucket **[verify]**.
 - **The CSP is enforced only behind Caddy.** Running the app container
   directly on the internet would drop it.

@@ -39,10 +39,11 @@ this blocks cross-site form posts.
 
 ## Health
 
-`GET /health` returns `{ ok, engine, database: "ok" | "unavailable", market, ask, uptimeSeconds, memoryMb, requests, serverErrors }`,
+`GET /health` returns `{ ok, engine, database: "ok" | "unavailable", market, ask, mail, uptimeSeconds, memoryMb, requests, serverErrors }`,
 with status 503 and `ok: false` when the database is unreachable or the engine binary is missing.
 `requests` and `serverErrors` count API responses since the process started.
 `ask` is `{ provider: "gemini" | "off", model }`.
+`mail` is `"smtp"` (sent through `SMTP_URL`), `"log"` (development: logged, not sent) or `"off"` (production without `SMTP_URL` and `APP_URL`).
 `market` is `{ provider: "demo" | "twelvedata", creditsLeftThisMinute, lastSuccess, lastError }`.
 The health check never calls the provider; it reports what the last real request saw.
 
@@ -50,12 +51,22 @@ The health check never calls the provider; it reports what the last real request
 
 | Method | Path | Body | Success |
 |---|---|---|---|
-| POST | `/auth/register` | `{ email, password }` (password 10 to 200 characters) | 201 `{ user: { id, email } }` and the session cookie |
+| POST | `/auth/register` | `{ email, password }` (password 10 to 200 characters) | 201 `{ user: { id, email, emailVerified: false } }` and the session cookie; a confirmation link is emailed in the background |
 | POST | `/auth/login` | `{ email, password }` | 200 `{ user }` and a new session cookie |
 | POST | `/auth/logout` | none | 204; deletes the session on the server and clears the cookie |
 | GET | `/auth/me` | none | 200 `{ user }` |
 | GET | `/auth/me/export` | none | 200, a JSON file download: `{ exportedAt, user: { email, createdAt }, portfolios: [{ name, baseCurrency, createdAt, transactions[], snapshots[] }] }`; each snapshot carries its summary and full report |
 | DELETE | `/auth/me` | `{ password }` | 204; deletes the account with its sessions, portfolios, transactions and snapshots, and clears the cookie. A wrong password is 400 with `details.password` |
+| POST | `/auth/verify-email/send` | none (signed in) | 202 `{ message }`: a new confirmation link, replacing the last one; 204 if already confirmed |
+| POST | `/auth/verify-email` | `{ token }` (no session needed) | 200 `{ verified: true }` |
+| POST | `/auth/password-reset/request` | `{ email }` | 202 `{ message }`, the same for any well-formed email; a reset link goes out in the background only if the account exists |
+| POST | `/auth/password-reset` | `{ token, password }` (10 to 200 characters) | 200 `{ user }` and a new session cookie; every other session of the account is deleted, and the email counts as confirmed |
+
+`user` is `{ id, email, emailVerified }`. A link (from the email, as
+`APP_URL/#/verify?token=…` or `#/reset?token=…`) works once; a confirmation
+link lasts 48 hours, a reset link 1 hour. An unknown, used or expired token is
+400 with "This link is invalid, already used or expired". When mail is off,
+the routes that send email answer 503.
 
 A wrong password and an unknown email return the same 401 message, and take
 the same time.
@@ -67,6 +78,9 @@ the same time.
 | `POST /auth/login` | 10 failures in 15 minutes; a success resets it | client address and email |
 | `POST /auth/register` | 10 an hour | client address |
 | `DELETE /auth/me` | 10 in 15 minutes | account |
+| `POST /auth/password-reset/request` | 5 in 15 minutes, and 3 an hour per email | client address; email |
+| `POST /auth/verify-email/send` | 3 an hour | account |
+| `POST /auth/verify-email`, `POST /auth/password-reset` | 20 in 15 minutes | client address |
 | `POST /demo/lab` | 20 a minute | client address |
 | `POST /demo/ask` | 2 a minute and 20 a day | client address |
 | `POST /portfolios/:id/lab` | 30 a minute | account |
