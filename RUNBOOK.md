@@ -52,9 +52,10 @@ npm --prefix backend run demo:walkthrough -- https://... # or another address
 
 Drives your installed Google Chrome through the whole workflow, writes
 `docs/walkthrough/NN-*.png` and `walkthrough.webm` (git-ignored), and signs up
-a throwaway account that it deletes at the end, also when a step fails. The
-current screenshots (2026-12-08) predate dark mode, report periods and
-Download PDF.
+a throwaway account that it deletes at the end, also when a step fails.
+Last recorded 2026-12-13 with live Twelve Data prices and Gemini, about
+2 minutes. Update the figures quoted in [docs/walkthrough.md](docs/walkthrough.md)
+after a re-run; they change with the prices.
 
 ## 5. Regenerate the demo datasets
 

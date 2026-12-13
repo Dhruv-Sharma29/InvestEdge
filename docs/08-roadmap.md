@@ -27,9 +27,9 @@ each phase closed, with its evidence, and what is left. Status as of
    half or more ([09](09-risks.md#r2-missing-corporate-actions-high-likelihood-over-time-high-impact)).
    Needs split records entered by hand or a feed that carries them, and a
    matching change in the engine contract and the reference.
-2. **Refresh the walkthrough.** The screenshots in [walkthrough.md](walkthrough.md)
-   predate dark mode, report periods and Download PDF.
-   `npm --prefix backend run demo:walkthrough` re-records them.
+2. ~~**Refresh the walkthrough.**~~ Done 2026-12-13: re-recorded with live
+   prices, with new steps for alerts, the report period and Download PDF, and
+   the dark theme ([walkthrough.md](walkthrough.md)).
 3. **Backups off the VM.** Today they stay on the machine they protect
    ([05](05-security.md#known-gaps)).
 4. **Password reset and email verification.** Needs an email provider.
@@ -40,6 +40,6 @@ each phase closed, with its evidence, and what is left. Status as of
 
 ## Cut line
 
-Items 1–3 matter for trusting the numbers and the data. Items 4–6 are
+Items 1 and 3 matter for trusting the numbers and the data. Items 4–6 are
 extensions. The project's claim, that every number follows a written
 definition and an independent check agrees with it, doesn't depend on them.

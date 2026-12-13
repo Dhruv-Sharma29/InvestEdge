@@ -97,7 +97,7 @@ Every item below is done. How each phase closed, with its evidence, is in
 ### Phase 8: Demonstration (week 16) (done)
 - Demo datasets: three importable portfolios (balanced, concentrated, rupee-based) filled at real closes, plus an import sample with duplicates and errors ([demo-data](docs/demo-data/README.md)); a test keeps them importable
 - Walkthrough recording: a script drives Chrome through the whole workflow with captions and records a video and screenshots against any running instance
-- Full workflow documented in [walkthrough.md](docs/walkthrough.md): register → import → analyze → benchmark → simulate → ask a question → export, then account deletion
+- Full workflow documented in [walkthrough.md](docs/walkthrough.md): register → import → analyze → benchmark → simulate → ask a question → export, then account deletion (alerts, report period and dark theme added 2026-12-13)
 
 ### Alerts (module 7) (done)
 - Rules: price above or below, drawdown, rolling volatility, concentration, trailing the benchmark; at most 20 a portfolio, no duplicates

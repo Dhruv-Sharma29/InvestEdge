@@ -1,5 +1,6 @@
 // Records the full workflow against a running app, in the system's Chrome, with captions:
-// demo → register → import → analyze → benchmark → simulate → ask a question → export → delete the account.
+// demo → register → import → analyze → benchmark → simulate → ask a question → alerts → report → dark theme
+// → export → delete the account.
 //   npm run demo:walkthrough                 (app at http://localhost:5055)
 //   npm run demo:walkthrough -- https://...  (another address)
 // Writes docs/walkthrough/NN-*.png and walkthrough.webm. Signs up a throwaway account with a random
@@ -84,7 +85,8 @@ try {
   await shot('03-overview')
 
   await caption('4 · Benchmark: return against the S&P 500, with beta, alpha and tracking error')
-  await page.getByRole('heading', { name: /^Return vs / }).scrollIntoViewIfNeeded()
+  // scrollIntoViewIfNeeded doesn't move: the heading already peeks in at the bottom of the overview.
+  await page.getByRole('heading', { name: /^Return vs / }).evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await pause(3500)
   await shot('04-benchmark')
   await nav('Risk')
@@ -119,14 +121,42 @@ try {
   await pause(6000)
   await shot('08-ask')
 
-  await caption('7 · Export: the ledger as CSV, or everything in the account as JSON')
+  await caption('7 · Alerts: watch for a drawdown or one holding growing too large; checked hourly and on demand')
+  await nav('Alerts')
+  await page.getByText('No alerts yet').waitFor()
+  for (const [kind, percent] of [['concentration', '15'], ['drawdown', '20']]) {
+    await page.getByLabel('Alert when').selectOption(kind)
+    await page.getByLabel('Percent').fill(percent)
+    await page.getByRole('button', { name: 'Add alert' }).click()
+    await page.getByText(/^Alert added/).waitFor()
+    await pause(1200)
+  }
+  await pause()
+  await shot('09-alerts')
+
+  await caption('8 · Report: pick a period, then Download PDF (rendered on the server) or Save as PDF')
+  await nav('Report')
+  await page.getByLabel('Period', { exact: true }).selectOption({ label: 'Year to date' })
+  await page.getByText(/^Period: .+ to .+$/).waitFor()
+  await pause(3500)
+  await shot('10-report')
+
+  await caption('9 · A dark theme with its own chart colors; print and PDF stay light')
+  await nav('Overview')
+  await page.getByRole('heading', { name: /^Return vs / }).waitFor()
+  await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark' }).click()
+  await pause(3500)
+  await shot('11-dark')
+  await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'System' }).click()
+
+  await caption('10 · Export: the ledger as CSV, or everything in the account as JSON')
   await nav('Transactions')
   await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Export CSV' }).click()])
   await page.getByRole('link', { name: 'Manage portfolios' }).click()
   await page.getByRole('link', { name: /Download all my data/ }).scrollIntoViewIfNeeded()
   await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: /Download all my data/ }).click()])
   await pause()
-  await shot('09-export')
+  await shot('12-export')
 
   await caption('Delete the account: password again, then everything under it is gone')
   await page.getByLabel('Delete account: enter your password').fill(PASSWORD)
