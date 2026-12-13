@@ -73,6 +73,26 @@ describe('transactions', () => {
     assert.equal(list.json.transactions.find((t: { id: number }) => t.id === buyId).date, '2026-01-05')
   })
 
+  test('a split restates earlier shares: the oversell check and the engine count post-split shares', async () => {
+    const p = await newPortfolio(alice, 'Split')
+    assert.equal((await add({ type: 'SPLIT', date: '2026-01-06', symbol: 'NVDA', quantity: '2', price: '1' }, p)).status, 400, 'a split has no price')
+    await add({ type: 'BUY', date: '2026-01-05', symbol: 'NVDA', quantity: '10', price: '150', fee: '1' }, p)
+    assert.equal((await add({ type: 'SPLIT', date: '2026-01-06', symbol: 'NVDA', quantity: '2' }, p)).status, 201)
+    assert.equal((await add({ type: 'SELL', date: '2026-01-07', symbol: 'NVDA', quantity: '15', price: '80' }, p)).status, 201)
+    const over = await add({ type: 'SELL', date: '2026-01-08', symbol: 'NVDA', quantity: '6', price: '80' }, p)
+    assert.match(over.json.error.message, /Selling 6 NVDA on 2026-01-08 exceeds the 5 held then/)
+    // A 1-for-10 reverse split later turns the 5 left into 0.5; selling 1 after it oversells.
+    await add({ type: 'SPLIT', date: '2026-01-09', symbol: 'NVDA', quantity: '0.1' }, p)
+    const rev = await add({ type: 'SELL', date: '2026-01-12', symbol: 'NVDA', quantity: '1', price: '800' }, p)
+    assert.match(rev.json.error.message, /Selling 1 NVDA on 2026-01-12 exceeds the 0.5 held then/)
+
+    const r = await call('GET', `/api/v1/portfolios/${p}/analytics`, { cookie: alice })
+    assert.equal(r.status, 200)
+    assert.equal(r.json.holdings[0].qty, 0.5)
+    assert.equal(r.json.totals.realized, 15 * 80 - 15 * (1501 / 20))
+    assert.ok(r.json.activity.some((a: { side: string; qty: number }) => a.side === 'SPLIT' && a.qty === 2))
+  })
+
   test('edit and delete', async () => {
     const p = await newPortfolio(alice, 'Edits')
     const d = await add({ type: 'DEPOSIT', date: '2026-01-02', amount: '1000' }, p)

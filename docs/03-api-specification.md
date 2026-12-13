@@ -123,12 +123,14 @@ Fields by type (others must be empty):
 | `BUY`, `SELL` | `symbol`, `quantity`, `price` | `fee` |
 | `DIVIDEND` | `symbol`, `amount` | |
 | `DEPOSIT`, `WITHDRAWAL`, `FEE` | `amount` | |
+| `SPLIT` | `symbol`, `quantity` (the ratio: new shares per old share, so `2` for 2-for-1 and `0.1` for 1-for-10) | |
 
 All types take `date` (`YYYY-MM-DD`, not in the future) and an optional `note`
 (up to 500 characters). Quantities and prices allow 8 decimals; amounts and
 fees allow 4. Every create, edit, delete or import re-checks the whole
 history, and fails with 422 if any sell would exceed the shares held then
-(within a day, buys count before sells).
+(within a day, buys count before sells; shares bought before a split count
+times its ratio).
 
 **Currencies.** `price`, `fee` and a dividend's `amount` are in the stock's
 trading currency (see `currencies`); `DEPOSIT`, `WITHDRAWAL` and `FEE` amounts
@@ -220,7 +222,7 @@ At most 50 per portfolio.
 | DELETE | `/snapshots/:sid` | none | 204 |
 
 ```json
-{ "id": 3, "createdAt": "2026-12-08T12:16:20.000Z", "note": "Year end", "contract": "1.1", "engineVersion": "1.2.0",
+{ "id": 3, "createdAt": "2026-12-08T12:16:20.000Z", "note": "Year end", "contract": "1.2", "engineVersion": "1.3.0",
   "inputSha256": "9f2c…", "asOf": "2026-12-07", "value": 1375.71, "source": "twelvedata", "baseCurrency": "USD" }
 ```
 

@@ -112,9 +112,25 @@ and `docs/deployment.md`. Both now point at the numbered files (comment-only
 change, 2026-12-13). A search for comments naming old limits or the
 print-only PDF found none; a full comment audit hasn't been done.
 
+## Found while adding splits (2026-12-13)
+
+### 16. The price cache would have mixed two scales
+
+Twelve Data's daily closes are split-adjusted, so after a split it rescales
+the whole history. The cache only fetched bars from its last stored date, so
+it would have kept the old-scale bars and appended new-scale ones: a cliff on
+the split date whether or not the user entered the split. The top-up now
+starts one settled bar earlier, and if that close came back different the
+series is refetched whole (`market.test.ts`, "a split rescales the history").
+
+### 17. The import error sample used `SPLIT` as its invalid type
+
+`docs/demo-data/import-with-errors.csv` showed an unknown type with a `SPLIT`
+row, which became valid. `demo-data.test.ts` failed on it; the row is now
+`TRANSFER`.
+
 ## Deferred, not dropped
 
-- Stock splits ([08](08-roadmap.md#next-in-order-of-what-it-would-buy), item 1).
 - Backups copied off the VM.
 - Password reset, email verification, a second factor.
 - More than one app instance.

@@ -229,7 +229,7 @@ th:last-child, td:last-child { padding-right: 0; }
 .pill.deposit { color: var(--up); }
 .pill.withdrawal { color: var(--warn); }
 .pill.dividend { color: var(--dividend); }
-.pill.fee { color: var(--ink-2); }
+.pill.fee, .pill.split { color: var(--ink-2); }
 .pill.firing { color: var(--down); }
 .pill.ok { color: var(--up); }
 .pill.idle { color: var(--ink-2); }

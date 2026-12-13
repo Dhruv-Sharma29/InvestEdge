@@ -19,7 +19,7 @@ export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex'
 const BENCHMARK = process.env.BENCHMARK_SYMBOL || 'SPY'
 const BENCHMARK_LABEL = process.env.BENCHMARK_LABEL || 'S&P 500 (SPY)'
 // The engine contract this API speaks (see engine/src/engine.hpp). A different major is refused.
-export const CONTRACT = '1.1'
+export const CONTRACT = '1.2'
 const major = (v: unknown) => String(v).split('.')[0]
 
 export const readData = (name: string) => readFile(path.join(DATA, name), 'utf8').then((s) => s.trim())
@@ -38,6 +38,7 @@ export interface Book {
   symbols: string[]
   trades: string[] // engine rows: date,symbol,side,qty,price,fee (instrument currency)
   cash: string[]   // engine rows: date,type,symbol,amount (dividends: instrument currency; others: base)
+  splits?: string[] // engine rows: date,symbol,ratio (new shares per old share)
   baseCurrency?: string
 }
 
@@ -152,6 +153,7 @@ export async function analyze(book: Book, lab?: Lab) {
       '#securities', 'symbol,name,sector', ...securities,
       '#trades', 'date,symbol,side,qty,price,fee', ...trades,
       '#cash', 'date,type,symbol,amount', ...cash,
+      '#splits', 'date,symbol,ratio', ...(book.splits ?? []),
       '#benchmark', 'symbol', BENCHMARK,
       '#prices', 'date,symbol,close', ...prices,
       ...(lab ? [

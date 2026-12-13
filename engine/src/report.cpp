@@ -109,6 +109,11 @@ Input parseInput(std::istream& is) {
             if (e.amount <= 0) throw lineError(n, "amount must be positive");
             if (e.type == "DIVIDEND" && e.symbol.empty()) throw lineError(n, "a dividend needs a symbol");
             in.cash.push_back(e);
+        } else if (section == "splits") {
+            need(3);
+            Split k{c[0], c[1], toNum(c[2], n)};
+            if (k.ratio <= 0) throw lineError(n, "ratio must be positive");
+            in.splits.push_back(k);
         } else if (section == "prices") {
             need(3);
             double v = toNum(c[2], n);
@@ -175,12 +180,16 @@ Input parseInput(std::istream& is) {
     }
     for (auto& e : in.cash)
         if (!e.symbol.empty() && !known.count(e.symbol)) throw std::runtime_error("cash event for unknown symbol " + e.symbol);
+    for (auto& k : in.splits)
+        if (!known.count(k.symbol)) throw std::runtime_error("split for unknown symbol " + k.symbol);
     if (!in.benchmark.empty() && !in.closes.count(in.benchmark))
         throw std::runtime_error("no closes for benchmark " + in.benchmark);
     std::stable_sort(in.trades.begin(), in.trades.end(),
                      [](const Trade& a, const Trade& b) { return a.date < b.date; });
     std::stable_sort(in.cash.begin(), in.cash.end(),
                      [](const CashEvent& a, const CashEvent& b) { return a.date < b.date; });
+    std::stable_sort(in.splits.begin(), in.splits.end(),
+                     [](const Split& a, const Split& b) { return a.date < b.date; });
     return in;
 }
 
@@ -201,11 +210,20 @@ void writeReport(const Input& in, std::ostream& os) {
     //   r1 = Vpre / V(t-1) - 1          market move on what was held, valued at today's close
     //   r2 = V(t) / (Vpre + flow) - 1    today's events (fill vs close, fees, dividends) on the new base
     // V includes cash; flow is net deposits, so contributions never count as gains.
+    //
+    // Splits: closes are split-adjusted, so a trade dated before a split is restated in post-split
+    // shares (qty * ratio, price / ratio) and the ledger never sees the split itself. Activity
+    // still shows each trade as entered.
     Ledger L;
-    struct Ev { std::string date; const Trade* t; const CashEvent* c; };
+    std::vector<Trade> restated = in.trades;
+    for (auto& k : in.splits)
+        for (auto& t : restated)
+            if (t.symbol == k.symbol && t.date < k.date) { t.qty *= k.ratio; t.price /= k.ratio; }
+    struct Ev { std::string date; const Trade* t; const CashEvent* c; const Split* s = nullptr; size_t i = 0; };
     std::vector<Ev> events;
-    for (auto& t : in.trades) events.push_back({t.date, &t, nullptr});
+    for (size_t i = 0; i < restated.size(); ++i) events.push_back({restated[i].date, &restated[i], nullptr, nullptr, i});
     for (auto& c : in.cash) events.push_back({c.date, nullptr, &c});
+    for (auto& k : in.splits) events.push_back({k.date, nullptr, nullptr, &k});
     std::stable_sort(events.begin(), events.end(), [](const Ev& a, const Ev& b) { return a.date < b.date; });
 
     struct Act { const Ev* e; double realized; };
@@ -219,7 +237,7 @@ void writeReport(const Input& in, std::ostream& os) {
             realized = L.apply(t);
             cash += t.buy ? -(t.qty * t.price + t.fee) : t.qty * t.price - t.fee;
             fees += t.fee;
-        } else {
+        } else if (e.c) {
             const CashEvent& c = *e.c;
             if (c.type == "DEPOSIT") { cash += c.amount; flow += c.amount; }
             else if (c.type == "WITHDRAWAL") { withdrawn += c.amount; flow -= c.amount; } // settled at end of day
@@ -537,12 +555,16 @@ void writeReport(const Input& in, std::ostream& os) {
         }
     }
 
-    // Trades carry qty, price and fee; cash events carry only an amount. Absent fields are null.
+    // Trades carry qty, price and fee (as entered, not split-restated); cash events carry only an
+    // amount; a SPLIT carries its ratio in qty. Absent fields are null.
     j.key("activity").arr();
     for (auto it = activity.rbegin(); it != activity.rend(); ++it) {
         const Ev& e = *it->e;
-        if (e.t) {
-            const Trade& t = *e.t;
+        if (e.s) {
+            j.obj().kv("date", e.s->date).kv("symbol", e.s->symbol).kv("side", "SPLIT")
+                .kv("qty", e.s->ratio).kv("price", NaN).kv("fee", NaN).kv("amount", NaN).kv("realized", NaN);
+        } else if (e.t) {
+            const Trade& t = in.trades[e.i];
             j.obj().kv("date", t.date).kv("symbol", t.symbol).kv("side", t.buy ? "BUY" : "SELL")
                 .kv("qty", t.qty).kv("price", t.price).kv("fee", t.fee)
                 .kv("amount", t.qty * t.price + (t.buy ? t.fee : -t.fee)).kv("realized", it->realized);

@@ -22,15 +22,26 @@ the fill price for returns, a missing bar carried forward.
 shown in the UI, and the report prints a one-line definition beside each risk
 figure.
 
-### R2: Missing corporate actions *(high likelihood over time, high impact)*
+### R2: Missing corporate actions *(medium likelihood, high impact)*
 
-Stock splits are not handled. After a split, the closes drop but the recorded
-quantity doesn't change, which shows as a large loss. Dividends must be
-entered by hand, so a ledger without them understates the return.
+Splits are entered by hand as `SPLIT` transactions (since 2026-12-13). Twelve
+Data's closes are split-adjusted, so a split that isn't entered leaves the old
+share count against closes divided by the ratio, which shows as a large loss
+on the whole position. The provider's split endpoints need the paid Grow plan,
+so nothing enters them automatically. Dividends must be entered by hand too,
+so a ledger without them understates the return.
 
-**Detection:** a sudden drop of 50% or more in one holding on one day.
-**Mitigation:** stated in the README's limitations. Handling splits needs a
-split feed (not on Twelve Data's free plan) or manual split records.
+Two smaller edges: the simulated demo market has no splits, so in demo mode a
+`SPLIT` only multiplies the shares (and the value). A ratio is stored with 8
+decimals, so a 1-for-3 reverse split (0.33333333) leaves a remainder of a
+millionth of a share, as a broker's cash in lieu would, but not to the cent.
+
+**Detection:** a holding whose value is a round fraction or multiple of what
+the broker shows. The price cache notices when the provider rescales a series
+and refetches it, so cached closes never mix pre- and post-split scales.
+**Mitigation:** the transaction form explains the ratio with an example; the
+README's limitations say splits are manual. An automatic split feed needs the
+paid plan.
 
 ### R3: Short or unrepresentative history *(high likelihood, medium impact)*
 
@@ -154,7 +165,7 @@ its number, so a reader can disagree with it (R1).
 ## Limitations, in one list
 
 - Daily closes only; "live" in the demo is a simulated tick on the latest bar.
-- No stock splits; dividends entered by hand.
+- Splits and dividends are entered by hand.
 - US listings only on the free data plan; sectors only for the built-in list.
 - Long-only lab; the frontier's best Sharpe point is the best of 15, not the
   exact tangency portfolio.

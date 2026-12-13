@@ -28,3 +28,5 @@ const month = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC'
 export const date = (iso) => day.format(new Date(iso))
 export const dateShort = (iso) => dayShort.format(new Date(iso))
 export const monthLabel = (iso) => month.format(new Date(iso))
+// A split ratio (new shares per old share) as people say it: 2 -> "2-for-1", 0.1 -> "1-for-10".
+export const ratio = (q) => (q >= 1 ? `${+q.toFixed(4)}-for-1` : `1-for-${+(1 / q).toFixed(4)}`)

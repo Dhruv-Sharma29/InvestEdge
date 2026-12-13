@@ -1,4 +1,4 @@
-# 02 — Engine contract (1.1)
+# 02 — Engine contract (1.2)
 
 The C++ engine (`engine/build/investedge-engine`) is a pure function: CSV
 sections on stdin, one JSON object on stdout. It has no network, file or clock
@@ -12,7 +12,8 @@ The contract version covers both input and output, as `MAJOR.MINOR`:
 - **Minor** bump: fields only added. Old readers keep working.
 - **Major** bump: a field removed, renamed or changing meaning.
 
-1.1 added the portfolio lab (`#lab`, `#shocks`, output `lab`).
+1.1 added the portfolio lab (`#lab`, `#shocks`, output `lab`). 1.2 added stock
+splits (`#splits`, activity side `SPLIT`).
 
 The input may start with a `#contract` section naming the version it was
 written for; the engine refuses a different major instead of misreading it.
@@ -32,7 +33,7 @@ Sections start with `#name`. The line after each marker is a header and is skipp
 ```
 #contract             (optional)
 version
-1.1
+1.2
 #securities
 symbol,name,sector
 AAPL,Apple Inc.,Technology
@@ -43,6 +44,9 @@ date,symbol,side,qty,price,fee      (fee is optional per row; default 0)
 date,type,symbol,amount
 2025-12-01,DEPOSIT,,40000
 2026-02-13,DIVIDEND,AAPL,10.4
+#splits               (optional)
+date,symbol,ratio     (new shares per old share: 2 is 2-for-1, 0.1 is 1-for-10)
+2026-03-02,JPM,2
 #benchmark            (optional)
 symbol
 SPY
@@ -69,6 +73,7 @@ everything else: unknown settings, out-of-range values and a `move` at or below
 Validation (all errors are fatal):
 - `side` is `BUY` or `SELL`; `qty`, `price` and `close` are positive, finite numbers; `fee` is not negative.
 - Cash `type` is `DEPOSIT`, `WITHDRAWAL`, `DIVIDEND` or `FEE`; `amount` is positive; a dividend names a symbol.
+- A split's `ratio` is positive and its symbol is in `#securities`.
 - Every traded symbol is in `#securities` and has prices; a cash event's symbol, if any, is in `#securities`; the benchmark has prices.
 - At least two distinct price dates.
 - A sell may not exceed the open quantity at that point in the replay.
@@ -82,6 +87,7 @@ Validation (all errors are fatal):
 | Missing bar | Carry the last close forward. |
 | Leading gap | Use the symbol's first known close (wrong for a mid-window IPO). |
 | Event timing | Trades and cash events dated on or before a price date apply at that day's close, trades and cash in input order (the API sends buys before sells within a day). Events after the last price date change the totals but not the return history. |
+| Splits | Closes are expected split-adjusted (Twelve Data's default), so every trade dated before a split of its symbol is restated in post-split shares before the replay: `qty × ratio`, `price ÷ ratio`, fee unchanged. Cost and proceeds do not change, so neither does P&L, and the value never shows a fake drop on the split date. A trade on the split date is already in post-split shares. Activity shows trades as entered. |
 | Cost basis | FIFO lots per symbol. A buy's fee is part of its lot cost; a sell's fee comes out of its proceeds. |
 | Cash | Sell proceeds and dividends add to cash; buys and fees take from it. If buys and fees leave cash negative at the end of a day, the shortfall is booked as a deposit (`autoFunded`) and cash is set to 0. Withdrawals come out after that and are never auto-funded: one larger than the cash is an error (`withdrawal on DATE exceeds the cash available (X)`). |
 
@@ -138,7 +144,9 @@ held), `movers`, `series[]` (`value`, `cost` of open lots, cumulative
 `contributions`), `risk` (including `rollingVol[]` and `drawdown[]`), `benchmark`
 (only with a `#benchmark` section; includes `performance[]`), and `activity[]`
 (newest first; cash events have `side` set to their type and `qty`, `price`,
-`fee` and `realized` set to `null`; `realized` is also `null` for buys), and
+`fee` and `realized` set to `null`; a split has `side` `SPLIT`, its ratio in
+`qty` and everything else `null`; trades show `qty` and `price` as entered, not
+restated; `realized` is also `null` for buys), and
 `lab` (only with `#lab` or `#shocks`; see above, keys `from`, `to`, `days`,
 `maxWeight`, `assets`, `correlation`, `current`, `minVariance`, `maxSharpe`,
 `frontier`, `monteCarlo`, `stress`).
@@ -154,12 +162,16 @@ values are printed as `null`.
 - `make -C engine test`: unit tests with hand-derived expected values.
 - `make -C engine check`: compares 21 portfolio outputs, including the cash ledger and
   MWR, against an independent Python implementation (`tests/reference_check.py`)
-  on a frozen fixture with fees, deposits, a withdrawal and dividends, to a
-  relative tolerance of 1e-9, and checks the output shape against the pinned
+  on a frozen fixture with fees, deposits, a withdrawal, dividends and a 2-for-1
+  split, to a relative tolerance of 1e-9, and checks the output shape against the pinned
   contract (above). The fixture runs with `tests/fixtures/lab_params.csv`
   appended, and the lab is checked too: means, volatilities, betas and every
   correlation recomputed; every frontier portfolio shown optimal for its `λ`
   by the KKT conditions (equal gradient `2Σw − λμ` on weights strictly inside
   the bounds, no lower at 0, no higher at the cap), its endpoint equal to the
   highest return the cap allows; the Monte Carlo replayed draw for draw with
-  its own SplitMix64; the stress results recomputed. 444 checks in all.
+  its own SplitMix64; the stress results recomputed. 444 checks in all. The
+  split is on JPM, with JPM's closes halved and its later buy entered in
+  post-split shares, so the book is economically the one without the split:
+  when it was added, every one of the 444 values stayed the same to 1e-9, and
+  only JPM's per-share fields (`qty`, `avgCost`, prices) changed (2026-12-13).

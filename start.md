@@ -29,7 +29,7 @@ make -C engine test check
 ```
 
 Expect `engine tests passed`, then `444/444 metrics match` and `output shape
-matches contract 1.1 (155 paths)` (last run 2026-12-11, a few seconds).
+matches contract 1.2 (155 paths)` (last run 2026-12-13, a few seconds).
 
 What just happened: `check` fed the frozen fixture
 `engine/tests/fixtures/sample_input.csv` (plus the lab settings in
@@ -84,7 +84,7 @@ npm test          # engine tests, reference check, type check, API tests (needs 
 npm run test:e2e  # builds the UI, then drives it in your installed Google Chrome
 ```
 
-Expect 102 API tests and 9 browser tests to pass (2026-12-11). The API tests
+Expect 104 API tests and 9 browser tests to pass (2026-12-13). The API tests
 use their own database, `investedge_test`, created by the compose file, so
 they don't touch your accounts. What each test file covers is in
 [docs/06-evaluation.md](docs/06-evaluation.md).

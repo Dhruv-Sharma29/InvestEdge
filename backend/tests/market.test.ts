@@ -5,6 +5,8 @@ import { before, beforeEach, describe, mock, test } from 'node:test'
 import { call, pool, register } from './helpers.ts'
 
 process.env.TWELVEDATA_API_KEY = 'test-key' // the provider is chosen per call, so this switches to live
+const BUDGET = '20' // requests a minute; this file makes more than the real plan's 8
+process.env.MARKET_CALLS_PER_MINUTE = BUDGET
 const { getCloses, lookupInstruments } = await import('../src/market.ts')
 
 type Reply = { status?: string; message?: string; [k: string]: unknown }
@@ -45,10 +47,24 @@ describe('price cache', () => {
     assert.equal(requests.length, 1, 'served from the cache within 15 minutes')
 
     await pool.query("UPDATE price_series SET fetched_at = now() - interval '1 hour' WHERE symbol = 'ZTA'")
-    reply = (u) => bars('ZTA', u.searchParams.get('start_date')!, [12.5, 13])
+    reply = (u) => bars('ZTA', u.searchParams.get('start_date')!, [11, 12.5, 13])
     const later = await getCloses(['ZTA'], '2026-01-01')
-    assert.equal(requests[1].searchParams.get('start_date'), '2026-01-03', 'from the last stored bar')
+    assert.equal(requests[1].searchParams.get('start_date'), '2026-01-02', 'from the last settled bar')
     assert.deepEqual(later.closes.map((c) => c.close), [10, 11, 12.5, 13], 'last bar updated, one added')
+  })
+
+  test('a split rescales the history, so the whole series is fetched again', async () => {
+    reply = (u) => bars('ZTS', u.searchParams.get('start_date')!, [10, 11, 12])
+    await getCloses(['ZTS'], '2026-01-01')
+    await pool.query("UPDATE price_series SET fetched_at = now() - interval '1 hour' WHERE symbol = 'ZTS'")
+    // 2-for-1: the provider now sends every close halved
+    reply = (u) => u.searchParams.get('start_date') === '2026-01-02'
+      ? bars('ZTS', '2026-01-02', [5.5, 6, 6.5])
+      : bars('ZTS', '2026-01-01', [5, 5.5, 6, 6.5])
+    requests.length = 0
+    const r = await getCloses(['ZTS'], '2026-01-01')
+    assert.deepEqual(requests.map((u) => u.searchParams.get('start_date')), ['2026-01-02', '2026-01-01'])
+    assert.deepEqual(r.closes.map((c) => c.close), [5, 5.5, 6, 6.5], 'no old-scale bars left')
   })
 
   test('an earlier start date than cached fetches the older history', async () => {
@@ -65,7 +81,7 @@ describe('price cache', () => {
         e.status === 503 && /ZTB \(the data plan allows 0 price requests a minute/.test(e.message))
       assert.equal(requests.length, 0)
     } finally {
-      delete process.env.MARKET_CALLS_PER_MINUTE
+      process.env.MARKET_CALLS_PER_MINUTE = BUDGET
     }
   })
 

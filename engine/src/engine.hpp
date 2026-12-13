@@ -20,6 +20,11 @@ struct Realized { std::string date, symbol; double qty, proceeds, cost; }; // pr
 // income and cost inside the portfolio, so they count toward returns.
 struct CashEvent { std::string date, type, symbol; double amount; };
 
+// A stock split: ratio = new shares per old share (2 = 2-for-1, 0.1 = 1-for-10). Closes are
+// split-adjusted, so trades dated before the split are restated (qty * ratio, price / ratio)
+// before the replay; cost and proceeds do not change.
+struct Split { std::string date, symbol; double ratio; };
+
 // FIFO lot ledger: every sell consumes the oldest open lots first,
 // so realized P&L and remaining cost basis are both exact.
 class Ledger {
@@ -68,8 +73,8 @@ double moneyWeightedReturn(const std::vector<long>& days, const std::vector<doub
 
 // Input/output contract. Minor: fields only added. Major: a field removed, renamed or changing
 // meaning; callers check the major. tests/fixtures/output_shape.txt pins the output's structure.
-inline constexpr const char* CONTRACT_VERSION = "1.1";
-inline constexpr const char* ENGINE_VERSION = "1.2.0";
+inline constexpr const char* CONTRACT_VERSION = "1.2";
+inline constexpr const char* ENGINE_VERSION = "1.3.0";
 
 // Portfolio lab, run only when the input has a #lab or #shocks section.
 struct LabParams { bool on = false; double maxWeight = 0.4; int paths = 2000, horizon = 252; std::uint64_t seed = 1; };
@@ -79,6 +84,7 @@ struct Input {
     std::vector<Security> securities;
     std::vector<Trade> trades;                     // sorted by date
     std::vector<CashEvent> cash;                   // sorted by date
+    std::vector<Split> splits;                     // sorted by date
     std::vector<std::string> dates;                // sorted, unique
     std::map<std::string, std::vector<double>> closes; // symbol -> close per date (gaps forward-filled)
     std::string benchmark;                         // optional; must have closes

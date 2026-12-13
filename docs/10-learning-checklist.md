@@ -55,4 +55,4 @@ in this repo that you can open and explain.
 | "The AI answers in one request from a fact sheet, and every number it says is checked." | `ask.ts`; `ask.test.ts`; [01](01-architecture.md#design-decisions), decision 4 |
 | "I removed the row lock to prove the concurrency test fails without it." | `alerts.test.ts`, "concurrent checks log a new firing once"; [11](11-implementation-notes.md) |
 | "The PDF is the same page the user sees, printed by headless Chrome, so they can't drift." | `backend/src/pdf.ts`; [01](01-architecture.md#design-decisions), decision 7 |
-| "What it doesn't do: splits, broker-statement matching, scale." | [09](09-risks.md) |
+| "What it doesn't do: automatic splits and dividends, broker-statement matching, scale." | [09](09-risks.md) |

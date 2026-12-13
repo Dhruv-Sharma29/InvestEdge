@@ -181,12 +181,13 @@ const FIELDS = {
   DEPOSIT: ['amount'],
   WITHDRAWAL: ['amount'],
   FEE: ['amount'],
+  SPLIT: ['symbol', 'quantity'],
 }
 const LABEL = { symbol: 'Symbol', quantity: 'Quantity', price: 'Price per share', fee: 'Broker fee', amount: 'Amount', note: 'Note' }
 const today = () => new Date().toISOString().slice(0, 10)
 const blank = { type: 'BUY', date: today(), symbol: '', quantity: '', price: '', fee: '', amount: '', note: '' }
 
-const STOCK_TYPES = ['BUY', 'SELL', 'DIVIDEND']
+const STOCK_TYPES = ['BUY', 'SELL', 'DIVIDEND', 'SPLIT']
 
 function TxForm({ initial, onSave, onCancel, currency, currencies }) {
   const [t, setT] = useState(initial)
@@ -210,6 +211,7 @@ function TxForm({ initial, onSave, onCancel, currency, currencies }) {
   const picked = hits.find((h) => h.symbol === t.symbol)
   const stockCurrency = picked?.currency ?? currencies?.[t.symbol]
   const hint = (k) => {
+    if (k === 'quantity' && t.type === 'SPLIT') return 'New shares per old share: 2 for a 2-for-1 split, 0.1 for 1-for-10'
     if (k === 'symbol') return picked ? `${picked.name} · ${picked.exchange ?? ''} · ${picked.currency}` : null
     if (k === 'price' || k === 'fee' || (k === 'amount' && t.type === 'DIVIDEND')) return stockCurrency ? `In ${stockCurrency}` : "In the stock's trading currency"
     if (k === 'amount') return currency ? `In ${currency}` : null
@@ -225,7 +227,7 @@ function TxForm({ initial, onSave, onCancel, currency, currencies }) {
     try { await onSave(body) } catch (e2) { setErr(e2) } finally { setBusy(false) }
   }
   const input = (k, props = {}) => (
-    <Field key={k} id={`${id}-${k}`} label={LABEL[k]} error={err?.details?.[k]} hint={hint(k)}>
+    <Field key={k} id={`${id}-${k}`} label={k === 'quantity' && t.type === 'SPLIT' ? 'Ratio' : LABEL[k]} error={err?.details?.[k]} hint={hint(k)}>
       <input id={`${id}-${k}`} value={t[k] ?? ''} onChange={set(k)} aria-invalid={!!err?.details?.[k]} {...props} />
     </Field>
   )
@@ -395,10 +397,10 @@ export function TransactionsView({ pid, onChanged, currency }) {
                     <td className="num">{f.date(t.date)}</td>
                     <td><TypePill type={t.type} /></td>
                     <td className="sym">{t.symbol ?? <span className="muted">—</span>}</td>
-                    <td className="r num">{dec(t.quantity, f.qty)}</td>
+                    <td className="r num">{dec(t.quantity, t.type === 'SPLIT' ? f.ratio : f.qty)}</td>
                     <td className="r num">{dec(t.price, m(t))}</td>
                     <td className="r num">{t.fee === '0' ? <span className="muted">—</span> : dec(t.fee, m(t))}</td>
-                    <td className="r num">{dec(t.amount ?? (t.quantity && String(Number(t.quantity) * Number(t.price))), m(t))}</td>
+                    <td className="r num">{dec(t.amount ?? (t.price && String(Number(t.quantity) * Number(t.price))), m(t))}</td>
                     <td className="muted ellipsis note-cell" title={t.note ?? ''}>{t.note}</td>
                     <td className="r row-actions">
                       <button className="btn small-btn" onClick={() => { setMode({ edit: t }); setMsg(null) }} aria-label={`Edit ${TYPE_LABEL[t.type]} on ${t.date}`}>Edit</button>

@@ -7,11 +7,11 @@ and **PostgreSQL** serves the results to a **React** dashboard. Every metric
 matches **an independent Python implementation**, 444 values to a relative
 tolerance of 1e-9.
 
-> **Status:** complete (phases 0–8, alerts, reports, dark mode). Reference
-> check 444/444, API tests 102/102, browser tests 9/9 (2026-12-11); Ask
+> **Status:** complete (phases 0–8, alerts, reports, dark mode, stock splits).
+> Reference check 444/444, API tests 104/104, browser tests 9/9 (2026-12-13); Ask
 > InvestEdge evaluation 8/8 (2026-12-08); CI green (2026-12-13). Runs with
-> **no API keys** on a simulated market, labeled as such. Not done: stock
-> splits, backups off the VM, password reset.
+> **no API keys** on a simulated market, labeled as such. Not done: backups
+> off the VM, password reset.
 
 Try the public demo without an account, or sign up to keep your own
 portfolios: add transactions one by one or import a CSV (previewed,
@@ -61,17 +61,17 @@ every formula is defined in [docs/02-engine-contract.md](docs/02-engine-contract
 
 | Check | Result | Command |
 | --- | --- | --- |
-| Independent Python implementation, frozen fixture with fees, deposits, a withdrawal and dividends | 444/444 values to 1e-9 (21 portfolio metrics, 423 lab values) | `make -C engine check` |
+| Independent Python implementation, frozen fixture with fees, deposits, a withdrawal, dividends and a split | 444/444 values to 1e-9 (21 portfolio metrics, 423 lab values) | `make -C engine check` |
 | Every efficient-frontier portfolio optimal by its KKT conditions | All 15 points | same |
 | Monte Carlo replayed draw for draw with the reference's own SplitMix64 | Exact | same |
-| Output shape pinned to the contract | 155 key paths, contract 1.1 | same |
-| Hand-worked unit tests | 18/18 | `make -C engine test` |
+| Output shape pinned to the contract | 155 key paths, contract 1.2 | same |
+| Hand-worked unit tests | 19/19 | `make -C engine test` |
 
 ### The product around it
 
 | Check | Result | Command |
 | --- | --- | --- |
-| API against a real Postgres: ownership on every route, oversell under edits, CSV import, snapshots, alerts, rate limits | 102/102 | `npm --prefix backend test` |
+| API against a real Postgres: ownership on every route, oversell under edits, CSV import, snapshots, alerts, rate limits | 104/104 | `npm --prefix backend test` |
 | The built UI in Google Chrome: demo, sign-up, import, report and PDF, dark theme, alerts, export, account deletion | 9/9 | `npm run test:e2e` |
 | Ask InvestEdge cites only engine numbers, recommends no trade, predicts nothing | 8/8 on `gemini-3.5-flash-lite` | `npm --prefix backend run eval:ask` |
 
@@ -188,7 +188,7 @@ docs/        numbered design record: 00-charter … 11-implementation-notes (ind
 ## Limitations
 
 - Daily closes only; "live" in demo mode is a simulated tick on the latest bar.
-- No stock splits yet, and dividends are entered by hand.
+- Splits and dividends are entered by hand (as `SPLIT` and `DIVIDEND` transactions); the free data plan has no feed for either. In demo mode the simulated market has no splits, so a `SPLIT` there only multiplies the shares.
 - Twelve Data's free plan prices US listings only (Indian exchanges need its paid plan) and allows 8 requests a minute: a portfolio with more than 8 new symbols fills in over a couple of minutes, with a message saying so. After that, only new bars are fetched.
 - No sector data on the free plan beyond the built-in list.
 - The lab assumes the last year of returns is representative; its optimized mixes and simulations describe that history and say nothing certain about the future.

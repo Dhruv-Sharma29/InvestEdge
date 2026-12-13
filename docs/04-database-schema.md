@@ -47,10 +47,10 @@ One ledger for everything that happens in a portfolio.
 |---|---|---|
 | id | BIGINT identity | primary key; also breaks ties within a day |
 | portfolio_id | BIGINT → portfolios | `ON DELETE CASCADE` |
-| type | `transaction_type` enum | `BUY`, `SELL`, `DEPOSIT`, `WITHDRAWAL`, `DIVIDEND`, `FEE` |
+| type | `transaction_type` enum | `BUY`, `SELL`, `DEPOSIT`, `WITHDRAWAL`, `DIVIDEND`, `FEE`, `SPLIT` (added in `006_split_type.sql`) |
 | trade_date | DATE | |
-| symbol | TEXT | ticker pattern `^[A-Z][A-Z0-9.-]{0,11}$`; trades and dividends only |
-| quantity, price | NUMERIC(20, 8) | positive; trades only |
+| symbol | TEXT | ticker pattern `^[A-Z][A-Z0-9.-]{0,11}$`; trades, dividends and splits only |
+| quantity, price | NUMERIC(20, 8) | positive; trades only, except that a split keeps its ratio (new shares per old share) in `quantity` |
 | amount | NUMERIC(20, 4) | positive; cash types and dividends only |
 | fee | NUMERIC(20, 4) | default 0, not negative; nonzero only on trades |
 | note | TEXT | up to 500 characters |
@@ -58,7 +58,9 @@ One ledger for everything that happens in a portfolio.
 
 The `transaction_shape` check constraint enforces which columns each type
 uses, so a malformed row can't be stored even if the API had a bug. Money is
-`NUMERIC`, never floating point.
+`NUMERIC`, never floating point. `007_split_shape.sql` replaced the constraint
+to allow `SPLIT` rows. It is a separate file because Postgres can't use a new
+enum value in the transaction that added it.
 
 Index: `transactions (portfolio_id, trade_date, id)`, which matches how the
 ledger is read and replayed.
@@ -66,7 +68,10 @@ ledger is read and replayed.
 Not a constraint: "a sell never exceeds the shares held". It depends on the
 order of rows, so the API checks it with a window function, inside the same
 transaction as the change and with the portfolio row locked (`FOR UPDATE`) so
-two concurrent edits can't both pass.
+two concurrent edits can't both pass. Each trade's quantity is first multiplied
+by the ratios of its symbol's later splits, so all of them count in today's
+shares. `numeric_product`, an aggregate defined in `007_split_shape.sql`,
+multiplies the ratios exactly in `NUMERIC`.
 
 ## Market data cache
 
@@ -80,8 +85,12 @@ fly and never stored.
 | `price_series` | `symbol` (a ticker, or a pair like `USD/INR`) | `covered_from`, the earliest date asked for, and `fetched_at` |
 | `price_bars` | `(symbol, date)` | `close` as `NUMERIC`, positive; cascades from `price_series` |
 
-A series older than 15 minutes is topped up from its last stored bar, which
-costs one request whatever the length. A request for an earlier date than
+A series older than 15 minutes is topped up from its second-to-last stored bar,
+which costs one request whatever the length. The last bar may have been an
+intraday close, but the one before is settled, so it should come back
+unchanged. If it differs by more than 0.1%, the provider has rescaled the
+history (its closes are split-adjusted, so a split does that), and the whole
+series is fetched again and replaced, which costs a second request. A request for an earlier date than
 `covered_from` fetches the older history once. If a refresh fails, the stored
 bars are still served, with a warning.
 

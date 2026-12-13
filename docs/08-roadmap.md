@@ -10,7 +10,7 @@ each phase closed, with its evidence, and what is left. Status as of
 |---|---|---|---|
 | 0 Stabilize | Benchmark metrics, an independent reference, CI, written methodology | **Done** | `make -C engine check`; [02](02-engine-contract.md#methodology); `.github/workflows/ci.yml` |
 | 1 Backend and database | Accounts, sessions, ownership on every query, migrations, integration tests on a real database | **Done** | `api.test.ts`, `security.test.ts` (ownership on every portfolio route) |
-| 2 Portfolio management | Ledger with exact money, CSV import and export, cash ledger, MWR validated | **Done** | `transactions.test.ts` (22 tests); MWR in the reference check |
+| 2 Portfolio management | Ledger with exact money, CSV import and export, cash ledger, MWR validated | **Done** | `transactions.test.ts` (23 tests); MWR in the reference check |
 | 3 Market data | One provider interface, cached live prices, no silent simulated prices, base currencies | **Done** | `market.test.ts` (cache, budget, stale fallback, pence conversion) |
 | 4 Quantitative analytics | Versioned contract, snapshots that verify | **Done** | `shape_check.py`; `contract.test.ts`; `snapshots.test.ts` (tampering caught) |
 | 5 Portfolio lab | Frontier, Monte Carlo, stress tests, each independently checked | **Done** | KKT checks and the draw-for-draw Monte Carlo replay in the reference check |
@@ -20,13 +20,14 @@ each phase closed, with its evidence, and what is left. Status as of
 | Module 7 Alerts | Edge-triggered rules, single firing under concurrency | **Done** | `alerts.test.ts`, including the test that fails without the row lock |
 | Module 8 Reporting | Printable report, period choice, one-click PDF, reproducible | **Done** | e2e report and PDF tests; `report-pdf.test.ts`; `inputSha256` matches snapshots |
 | Dark mode | A validated dark palette; print stays light | **Done** | e2e dark-theme test |
+| Stock splits | `SPLIT` transactions, contract 1.2, a cache that survives a split | **Done** | `splitsRestateEarlierTrades`; the split fixture leaves all 444 reference values unchanged; `transactions.test.ts`, `market.test.ts` |
 
 ## Next, in order of what it would buy
 
-1. **Stock splits.** The largest correctness gap: a split shows as a loss of
-   half or more ([09](09-risks.md#r2-missing-corporate-actions-high-likelihood-over-time-high-impact)).
-   Needs split records entered by hand or a feed that carries them, and a
-   matching change in the engine contract and the reference.
+1. ~~**Stock splits.**~~ Done 2026-12-13: `SPLIT` transactions entered by
+   hand, engine contract 1.2 restating earlier trades, the reference fixture
+   split without changing a number, and a price cache that refetches a
+   rescaled series ([09](09-risks.md#r2-missing-corporate-actions-medium-likelihood-high-impact)).
 2. ~~**Refresh the walkthrough.**~~ Done 2026-12-13: re-recorded with live
    prices, with new steps for alerts, the report period and Download PDF, and
    the dark theme ([walkthrough.md](walkthrough.md)).
@@ -40,6 +41,7 @@ each phase closed, with its evidence, and what is left. Status as of
 
 ## Cut line
 
-Items 1 and 3 matter for trusting the numbers and the data. Items 4–6 are
-extensions. The project's claim, that every number follows a written
-definition and an independent check agrees with it, doesn't depend on them.
+Item 3 matters for trusting the data; item 1, now done, was the one that
+mattered for trusting the numbers. Items 4–6 are extensions. The project's
+claim, that every number follows a written definition and an independent
+check agrees with it, doesn't depend on them.

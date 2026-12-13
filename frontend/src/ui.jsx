@@ -27,7 +27,7 @@ export function Tile({ label, value, sub, tone }) {
 
 export const Signed = ({ v, fmt = f.signedMoney }) => <span className={`num ${f.tone(v)}`}>{fmt(v)}</span>
 
-export const TYPE_LABEL = { BUY: 'Buy', SELL: 'Sell', DEPOSIT: 'Deposit', WITHDRAWAL: 'Withdrawal', DIVIDEND: 'Dividend', FEE: 'Fee' }
+export const TYPE_LABEL = { BUY: 'Buy', SELL: 'Sell', DEPOSIT: 'Deposit', WITHDRAWAL: 'Withdrawal', DIVIDEND: 'Dividend', FEE: 'Fee', SPLIT: 'Split' }
 export const TypePill = ({ type }) => <span className={`pill ${type.toLowerCase()}`}>{TYPE_LABEL[type] ?? type}</span>
 
 /** JSON fetch. Throws an Error with .status and .details (field errors) on a non-2xx answer. */
@@ -73,9 +73,9 @@ export function ActivityTable({ rows }) {
               <td className="num">{f.date(a.date)}</td>
               <td><TypePill type={a.side} /></td>
               <td className="sym">{a.symbol || <span className="muted">—</span>}</td>
-              <td className="r num">{a.qty == null ? <span className="muted">—</span> : f.qty(a.qty)}</td>
+              <td className="r num">{a.qty == null ? <span className="muted">—</span> : a.side === 'SPLIT' ? f.ratio(a.qty) : f.qty(a.qty)}</td>
               <td className="r num">{a.price == null ? <span className="muted">—</span> : f.money(a.price)}</td>
-              <td className="r num">{f.money(a.amount)}</td>
+              <td className="r num">{a.amount == null ? <span className="muted">—</span> : f.money(a.amount)}</td>
               <td className="r">{a.realized == null ? <span className="muted">—</span> : <Signed v={a.realized} />}</td>
             </tr>
           ))}

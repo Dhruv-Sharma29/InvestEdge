@@ -182,19 +182,31 @@ function refresh(symbol: string, from: string): Promise<string | null> {
   if (!inFlight.has(key)) {
     inFlight.set(key, (async () => {
       const { rows } = await pool.query(
-        `SELECT to_char(covered_from, 'YYYY-MM-DD') AS covered_from, fetched_at,
-                (SELECT to_char(max(date), 'YYYY-MM-DD') FROM price_bars WHERE symbol = $1) AS last
-         FROM price_series WHERE symbol = $1`, [symbol])
+        `SELECT to_char(covered_from, 'YYYY-MM-DD') AS covered_from, fetched_at FROM price_series WHERE symbol = $1`, [symbol])
       const s = rows[0]
       const covered = s && s.covered_from <= from
       if (covered && Date.now() - new Date(s.fetched_at).getTime() < CACHE_MS) return null
-      if (!takeCredit()) return `the data plan allows ${process.env.MARKET_CALLS_PER_MINUTE || 8} price requests a minute; try again in a minute`
+      const limited = `the data plan allows ${process.env.MARKET_CALLS_PER_MINUTE || 8} price requests a minute; try again in a minute`
+      if (!takeCredit()) return limited
       try {
-        // Already covered: fetch from the last stored bar (it may have been an intraday close).
-        const bars = await provider().history(symbol, covered && s.last ? s.last : from)
+        // Already covered: fetch from the second-to-last stored bar. The last may have been an
+        // intraday close; the one before is settled, so it must come back unchanged. Closes are
+        // split-adjusted, so after a split the provider rescales all history: then refetch it all.
+        const tail = covered ? (await pool.query(
+          `SELECT to_char(date, 'YYYY-MM-DD') AS date, close::float8 AS close FROM price_bars
+           WHERE symbol = $1 ORDER BY date DESC LIMIT 2`, [symbol])).rows : []
+        const anchor = tail[1]
+        let bars = await provider().history(symbol, tail.at(-1)?.date ?? from)
+        const again = bars.find((b) => b.date === anchor?.date)
+        const rescaled = !!again && Math.abs(again.close / anchor.close - 1) > 1e-3
+        if (rescaled) {
+          if (!takeCredit()) return `${limited} (its history was rescaled, probably by a split)`
+          bars = await provider().history(symbol, s.covered_from)
+        }
         const client = await pool.connect()
         try {
           await client.query('BEGIN')
+          if (rescaled) await client.query('DELETE FROM price_bars WHERE symbol = $1', [symbol])
           await client.query(
             `INSERT INTO price_series (symbol, covered_from, fetched_at) VALUES ($1, $2, now())
              ON CONFLICT (symbol) DO UPDATE SET covered_from = least(price_series.covered_from, $2), fetched_at = now()`,

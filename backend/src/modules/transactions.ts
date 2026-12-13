@@ -14,7 +14,7 @@ import { sendReportPdf } from '../pdf.ts'
 import { HttpError, idParam, notFound, rateLimit } from '../http.ts'
 import type { SessionUser } from './auth.ts'
 
-export const TYPES = ['BUY', 'SELL', 'DEPOSIT', 'WITHDRAWAL', 'DIVIDEND', 'FEE'] as const
+export const TYPES = ['BUY', 'SELL', 'DEPOSIT', 'WITHDRAWAL', 'DIVIDEND', 'FEE', 'SPLIT'] as const
 type TxType = (typeof TYPES)[number]
 export interface Tx {
   type: TxType; date: string; symbol: string | null
@@ -78,6 +78,8 @@ export function validateTx(raw: Record<string, unknown>): { tx?: Tx; errors?: Re
   const forbid = (k: string, v: unknown) => { if (v != null && v !== '0' && !errors[k]) errors[k] = `Not used for ${type}` }
   if (type === 'BUY' || type === 'SELL') {
     need('symbol', symbol); need('quantity', quantity); need('price', price); forbid('amount', amount)
+  } else if (type === 'SPLIT') { // quantity is the ratio: new shares per old share
+    need('symbol', symbol); need('quantity', quantity); forbid('price', price); forbid('amount', amount); forbid('fee', fee)
   } else if (type === 'DIVIDEND') {
     need('symbol', symbol); need('amount', amount); forbid('quantity', quantity); forbid('price', price); forbid('fee', fee)
   } else if (type && !errors.type) {
@@ -115,12 +117,17 @@ async function mutate<T>(req: Request, res: Response, change: (c: PoolClient, po
     await client.query('BEGIN')
     const pid = await ownedPortfolio(req, res, client, true)
     const out = await change(client, pid)
+    // f restates a trade in today's shares: the product of the ratios of later splits of its symbol.
+    // held is in today's shares too; dividing by the sell's f gives the shares held on its date.
     const { rows } = await client.query(
-      `SELECT symbol, date, quantity::text, (held + quantity)::text AS held FROM (
-         SELECT id, symbol, to_char(trade_date, 'YYYY-MM-DD') AS date, quantity, type,
-                sum(CASE type WHEN 'BUY' THEN quantity ELSE -quantity END)
+      `SELECT symbol, date, quantity::text, round(held / f + quantity, 8)::text AS held FROM (
+         SELECT id, symbol, to_char(trade_date, 'YYYY-MM-DD') AS date, quantity, type, f,
+                sum(CASE type WHEN 'BUY' THEN quantity * f ELSE -quantity * f END)
                   OVER (PARTITION BY symbol ORDER BY ${ENGINE_ORDER}) AS held
-         FROM transactions WHERE portfolio_id = $1 AND type IN ('BUY', 'SELL')) t
+         FROM (SELECT t.*, coalesce((SELECT numeric_product(s.quantity) FROM transactions s
+                 WHERE s.portfolio_id = t.portfolio_id AND s.type = 'SPLIT' AND s.symbol = t.symbol
+                   AND s.trade_date > t.trade_date), 1) AS f
+               FROM transactions t WHERE portfolio_id = $1 AND type IN ('BUY', 'SELL')) x) t
        WHERE held < 0 AND type = 'SELL' ORDER BY date, id LIMIT 1`, [pid])
     if (rows.length) {
       const r = rows[0]
@@ -282,8 +289,9 @@ export async function analyzePortfolio(pid: number, lab?: Lab) {
     symbols: [...new Set(txs.flatMap((t) => (t.symbol ? [t.symbol] : [])))],
     trades: txs.filter((t) => t.type === 'BUY' || t.type === 'SELL')
       .map((t) => `${t.date},${t.symbol},${t.type},${t.quantity},${t.price},${t.fee}`),
-    cash: txs.filter((t) => t.type !== 'BUY' && t.type !== 'SELL')
+    cash: txs.filter((t) => !['BUY', 'SELL', 'SPLIT'].includes(t.type!))
       .map((t) => `${t.date},${t.type},${t.symbol ?? ''},${t.amount}`),
+    splits: txs.filter((t) => t.type === 'SPLIT').map((t) => `${t.date},${t.symbol},${t.quantity}`),
   }, lab)
 }
 

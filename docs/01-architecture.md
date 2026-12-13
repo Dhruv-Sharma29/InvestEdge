@@ -59,7 +59,7 @@ through the same path, in `analyze()` in `backend/src/analytics.ts`:
    currency moves.
 5. **Input.** The book becomes the CSV sections of
    [02](02-engine-contract.md#input), starting with
-   `#contract 1.1`.
+   `#contract 1.2`.
 6. **Engine.** `runEngine()` spawns the fixed binary with no arguments and a
    10-second timeout, writes the input to stdin and parses stdout. A non-zero
    exit or a different contract major is a 502.

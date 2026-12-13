@@ -243,7 +243,32 @@ static void labReport() {
     assert(near(num(after("\"scope\":\"sector\""), "return"), -0.5 * bbb));
 }
 
+// 2-for-1 on day 2 with adjusted closes: no fake -50% day, P&L as if the split never happened.
+static void splitsRestateEarlierTrades() {
+    std::string book = "#securities\nh\nAAA,A,T\n#trades\nh\n2025-01-01,AAA,BUY,10,100\n2025-01-03,AAA,SELL,15,60\n"
+                       "#splits\ndate,symbol,ratio\n2025-01-02,AAA,2\n"
+                       "#prices\nh\n2025-01-01,AAA,50\n2025-01-02,AAA,50\n2025-01-03,AAA,60\n";
+    std::string out = run(book);
+    assert(near(num(out, "realized"), 15 * 60 - 15 * 50)); // 150
+    assert(has(out, "\"sector\":\"T\",\"qty\":5,\"avgCost\":50,"));
+    assert(has(out, "\"side\":\"SPLIT\",\"qty\":2,"));
+    assert(has(out, "\"side\":\"BUY\",\"qty\":10,\"price\":100,")); // activity shows the trade as entered
+    std::string rev = run("#securities\nh\nAAA,A,T\n#trades\nh\n2025-01-01,AAA,BUY,100,1\n"
+                          "#splits\nh\n2025-01-03,AAA,0.1\n"
+                          "#prices\nh\n2025-01-01,AAA,10\n2025-01-02,AAA,10\n2025-01-03,AAA,10\n");
+    assert(has(rev, "\"sector\":\"T\",\"qty\":10,\"avgCost\":10,"));
+    bool threw = false;
+    try { run("#securities\nh\nAAA,A,T\n#trades\nh\n2025-01-01,AAA,BUY,10,100\n2025-01-03,AAA,SELL,21,50\n"
+              "#splits\nh\n2025-01-02,AAA,2\n#prices\nh\n2025-01-01,AAA,50\n2025-01-03,AAA,50\n"); }
+    catch (const std::runtime_error&) { threw = true; }
+    assert(threw);
+    threw = false;
+    try { run(std::string(BOOK) + "#splits\nh\n2025-01-02,ZZZ,2\n"); } catch (const std::runtime_error&) { threw = true; }
+    assert(threw);
+}
+
 int main() {
+    splitsRestateEarlierTrades();
     labMath();
     labReport();
     feesAdjustBasisAndProceeds();

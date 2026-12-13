@@ -66,8 +66,8 @@ from a simulated market or Twelve Data.
   instructed never to recommend a trade (its evaluation fails on one).
 - **Intraday or real-time data.** "Live" in the demo is a simulated tick on
   the latest daily bar.
-- **Stock splits and automatic dividends.** Dividends are entered by hand;
-  splits are not handled yet ([09](09-risks.md)).
+- **Automatic corporate actions.** Splits and dividends are entered by hand;
+  the free data plan has no feed for them ([09](09-risks.md)).
 - **Payments, mobile apps, institutional workspaces, microservices.** Listed
   as deferred in [PLAN.md](../PLAN.md#deliberately-deferred).
 

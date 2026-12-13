@@ -52,9 +52,10 @@ checked against them.
 
 **As of 2026-12-13, every planned phase (0 to 8) is done**, along with
 alerts, reports with a period choice and a one-click PDF, and a dark theme.
-Last runs: 444/444 reference checks, backend 102/102, browser 9/9
-(2026-12-11), Ask evaluation 8/8 (2026-12-08), CI green on both jobs
-(2026-12-13). Not done: stock splits, backups off the VM, password reset. See
+Last runs: 444/444 reference checks, backend 104/104, browser 9/9
+(2026-12-13), Ask evaluation 8/8 (2026-12-08), CI green on both jobs
+(2026-12-13). Stock splits added 2026-12-13. Not done: backups off the VM,
+password reset. See
 [08](08-roadmap.md) for what's next and [11](11-implementation-notes.md) for
 six plan changes, five bugs the checks found and the doc corrections.
 

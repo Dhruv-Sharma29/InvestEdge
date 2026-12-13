@@ -7,6 +7,8 @@ Usage: python3 reference_check.py <engine-input.csv> <engine-output.json>
 The fixture tests/fixtures/sample_input.csv is an earlier version of the demo book, with simulated
 prices frozen at 2026-12-07 (backend/src/market.ts demoCloses) so the check is reproducible. Its
 trades fill away from the close, which exercises the fill-vs-close part of the daily return.
+It also splits JPM 2-for-1 on 2026-03-02, with JPM's closes halved (split-adjusted) and the later JPM
+buy entered in post-split shares, so every number matches the same book without the split.
 """
 import json
 import math
@@ -38,6 +40,10 @@ def main(inp, out):
 
     trades = [(d, sym, side, float(q), float(p), float(rest[0]) if rest else 0.0)
               for d, sym, side, q, p, *rest in s["trades"]]
+    # Closes are split-adjusted, so a trade dated before a split is restated in post-split shares.
+    for sd, ssym, ratio in s["splits"]:
+        trades = [(d, sym, side, q * float(ratio), p / float(ratio), fee) if sym == ssym and d < sd
+                  else (d, sym, side, q, p, fee) for d, sym, side, q, p, fee in trades]
     cash = [(d, kind, sym, float(a)) for d, kind, sym, a in s["cash"]]
     # One event list in date order; trades keep their order (the engine's sort is stable too).
     events = sorted([("T", t) for t in trades] + [("C", c) for c in cash], key=lambda e: e[1][0])

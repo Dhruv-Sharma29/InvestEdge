@@ -17,5 +17,5 @@ With `TWELVEDATA_API_KEY` set, the app values these fictional trades at **real**
 prices, so the P&L figures no longer mean anything. Replace `trades.csv` with
 your own trades before using live mode for real analysis.
 
-`engine/tests/fixtures/sample_input.csv` freezes this book (plus a few broker fees) and simulated prices
+`engine/tests/fixtures/sample_input.csv` freezes this book (plus a few broker fees and a 2-for-1 JPM split, with JPM's closes halved to match) and simulated prices
 as of 2026-12-07. The engine's reference check (`make -C engine check`) runs on it.

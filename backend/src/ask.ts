@@ -58,7 +58,7 @@ export function factSheet(r: R) {
       name: r.benchmarkLabel, totalReturnPct: pct(b.totalReturn), beta: amt(b.beta), annualAlphaPct: pct(b.alpha),
       correlation: amt(b.correlation), trackingErrorPct: pct(b.trackingError), informationRatio: amt(b.infoRatio),
     },
-    recentActivity: r.activity.slice(0, 10).map((a: R) => ({ date: a.date, type: a.side, symbol: a.symbol || undefined, quantity: a.qty ?? undefined, price: amt(a.price) ?? undefined, amount: amt(a.amount) })),
+    recentActivity: r.activity.slice(0, 10).map((a: R) => ({ date: a.date, type: a.side, symbol: a.symbol || undefined, ...(a.side === 'SPLIT' ? { splitRatio: a.qty } : { quantity: a.qty ?? undefined }), price: amt(a.price) ?? undefined, amount: amt(a.amount) })),
     lab: !lab ? undefined : lab.reason ? { unavailable: lab.reason } : {
       basedOnTradingDays: lab.days, from: lab.from, to: lab.to, maxWeightPerHoldingPct: pct(lab.maxWeight),
       currentMix: mix(lab.current), minimumVariance: mix(lab.minVariance),
