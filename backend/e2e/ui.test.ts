@@ -41,7 +41,9 @@ test('the demo works signed out, and each view replaces the last', async () => {
 test('the report names its engine input and prints to A4 pages without the app around it', async () => {
   await nav('Report')
   await h1('Report')
-  const { inputSha256 } = await (await fetch(`${base()}/api/v1/demo/portfolio`)).json()
+  // Demo prices tick every 10 s, so compare with the response this page rendered, not a separate fetch.
+  const [res] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/v1/demo/portfolio')), page.reload()])
+  const { inputSha256 } = await res.json()
   await page.getByText(inputSha256).waitFor()
   await page.emulateMedia({ media: 'print' })
   assert.equal(await page.getByRole('navigation', { name: 'Views' }).isVisible(), false)
