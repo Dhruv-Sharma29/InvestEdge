@@ -39,7 +39,10 @@ describe('portfolio lab', () => {
 
   test('the same seed gives the same simulation', async () => {
     const run = async () => (await call('POST', lab(), { cookie: alice, body: { paths: 200, horizonDays: 10, seed: 42 } })).json.lab.monteCarlo
-    assert.deepEqual(await run(), await run())
+    // Demo prices wiggle every 10 s, so two runs that straddle a tick start from different values; run once more.
+    let [a, b] = [await run(), await run()]
+    if (a.start !== b.start) [a, b] = [b, await run()]
+    assert.deepEqual(a, b)
   })
 
   test("a cap the holdings can't meet is explained, not an error", async () => {
