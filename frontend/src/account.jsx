@@ -266,14 +266,14 @@ export function AccountCard({ onDeleted, guest }) {
       {guest ? (
         <p className="muted small">This is a guest session: signing out deletes it. Create an account to keep a portfolio.</p>
       ) : (
-      <form className="form danger-zone" onSubmit={remove} noValidate>
-        <Field id={`${id}-pw`} label="Delete account: enter your password" error={err?.details?.password}>
-          <input id={`${id}-pw`} type="password" autoComplete="current-password" value={password}
-            aria-invalid={!!err?.details?.password} onChange={(e) => setPassword(e.target.value)} />
-        </Field>
-        {err && !err.details?.password && <p className="field-error" role="alert">{err.message}</p>}
-        <p><button className="btn danger" disabled={busy || !password}>{busy ? 'Deleting…' : 'Delete account'}</button></p>
-      </form>
+        <form className="form danger-zone" onSubmit={remove} noValidate>
+          <Field id={`${id}-pw`} label="Delete account: enter your password" error={err?.details?.password}>
+            <input id={`${id}-pw`} type="password" autoComplete="current-password" value={password}
+              aria-invalid={!!err?.details?.password} onChange={(e) => setPassword(e.target.value)} />
+          </Field>
+          {err && !err.details?.password && <p className="field-error" role="alert">{err.message}</p>}
+          <p><button className="btn danger" disabled={busy || !password}>{busy ? 'Deleting…' : 'Delete account'}</button></p>
+        </form>
       )}
     </Card>
   )
