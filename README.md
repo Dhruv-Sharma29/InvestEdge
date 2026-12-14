@@ -28,13 +28,15 @@ Report view makes an A4 PDF for any period, stating the engine version and a
 SHA-256 of the exact engine input. Ask InvestEdge explains the numbers in
 plain language. A sidebar switch picks a light or dark theme.
 
-![Overview](screenshots/overview.png)
+| Welcome | Overview |
+|---|---|
+| ![Welcome](screenshots/welcome.png) | ![Overview](screenshots/overview.png) |
 
 | Holdings | Risk |
 |---|---|
 | ![Holdings](screenshots/holdings.png) | ![Risk](screenshots/risk.png) |
 
-**[Walkthrough](docs/walkthrough.md)** of the full workflow, from sign-up and a CSV
+**[Walkthrough](docs/walkthrough.md)** of the full workflow, from the first screen and a guest session through sign-up, a CSV
 import to the lab, Ask InvestEdge and export, with screenshots. To try it yourself,
 import one of the [demo portfolios](docs/demo-data/README.md).
 
